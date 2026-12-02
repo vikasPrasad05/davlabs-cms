@@ -1,0 +1,415 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import StatusBadge from '../../components/StatusBadge.astro';
+import { listClientsWithStats } from '../../lib/db';
+import { daysUntil, formatCurrency, formatDate, urgencyLabel } from '../../lib/format';
+
+const q = Astro.url.searchParams.get('q') ?? '';
+const status = Astro.url.searchParams.get('status') ?? 'All';
+const amc = Astro.url.searchParams.get('amc') ?? 'All';
+const duesOnly = Astro.url.searchParams.get('dues') === '1';
+const openNew = Astro.url.searchParams.get('new') === '1';
+
+const allClientsBase = listClientsWithStats();
+const allCount = allClientsBase.length;
+const activeCount = allClientsBase.filter((c) => c.status === 'Active').length;
+const duesCount = allClientsBase.filter((c) => c.pending_dues > 0).length;
+
+const clients = listClientsWithStats({ q, status, amc, duesOnly });
+
+const pageTitle = duesOnly
+  ? 'Pending Dues'
+  : status === 'Active'
+    ? 'Active Clients'
+    : 'All Clients';
+
+const totalDuesSum = clients.reduce((s, c) => s + c.pending_dues, 0);
+const totalActiveProjects = clients.reduce((s, c) => s + c.active_projects_count, 0);
+const activeAmcCount = clients.filter((c) => c.amc_status === 'Active').length;
+const isActiveView = !duesOnly && status === 'Active';
+---
+
+<Layout title={pageTitle} activeNav="clients">
+  <!-- Win2K Tabs + Add New Client Button -->
+  <div class="flex flex-wrap items-end justify-between gap-[6px]">
+    <div class="flex items-end gap-[2px] pl-[2px]">
+      <a
+        href="/clients"
+        class={`win-tab ${!duesOnly && status === 'All' ? 'win-tab-active' : ''}`}
+      >
+        All Clients ({allCount})
+      </a>
+      <a
+        href="/clients?status=Active"
+        class={`win-tab ${!duesOnly && status === 'Active' ? 'win-tab-active' : ''}`}
+      >
+        Active ({activeCount})
+      </a>
+      <a
+        href="/clients?dues=1"
+        class={`win-tab ${duesOnly ? 'win-tab-active' : ''}`}
+      >
+        Pending Dues ({duesCount})
+      </a>
+    </div>
+
+    <div class="flex items-center gap-[6px] pb-[4px]">
+      {duesOnly && (
+        <a href="/payments" class="win-btn">Payments Ledger</a>
+      )}
+      <button type="button" id="add-client-btn" class="win-btn win-btn-default">
+        New Client...
+      </button>
+    </div>
+  </div>
+
+  <!-- Tab Panel (Raised) -->
+  <div class="win-raised p-[8px] space-y-[8px]">
+    {/* Summary Strip for Pending Dues or Active Clients */}
+    {duesOnly && (
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Clients With Dues: <strong class="tabular-nums">{clients.length}</strong>
+        </div>
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Total Pending Amount: <strong class="tabular-nums">{formatCurrency(totalDuesSum)}</strong>
+        </div>
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Total Billed: <strong class="tabular-nums">{formatCurrency(clients.reduce((s, c) => s + c.total_project_cost, 0))}</strong>
+        </div>
+      </div>
+    )}
+
+    {isActiveView && (
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Active Clients: <strong class="tabular-nums">{clients.length}</strong>
+        </div>
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Ongoing Projects: <strong class="tabular-nums">{totalActiveProjects}</strong>
+        </div>
+        <div class="win-status-panel px-[8px] py-[3px]">
+          Active AMC Plans: <strong class="tabular-nums">{activeAmcCount}</strong>
+        </div>
+      </div>
+    )}
+
+    <!-- Search & Filter Bar -->
+    <form method="GET" action="/clients" class="win-groupbox flex flex-wrap items-center gap-[8px]">
+      <div class="flex items-center gap-[4px] flex-1 min-w-[200px]">
+        <label for="cl-search">Find:</label>
+        <input
+          id="cl-search"
+          type="search"
+          name="q"
+          value={q}
+          placeholder="Client, company, phone, email, service..."
+          class="win-input flex-1"
+        />
+      </div>
+
+      <div class="flex items-center gap-[4px]">
+        <label for="cl-status">Status:</label>
+        <select id="cl-status" name="status" onchange="this.form.submit()" class="win-input">
+          <option value="All" selected={status === 'All'}>All Statuses</option>
+          <option value="Active" selected={status === 'Active'}>Active</option>
+          <option value="Onboarding" selected={status === 'Onboarding'}>Onboarding</option>
+          <option value="On Hold" selected={status === 'On Hold'}>On Hold</option>
+          <option value="Completed" selected={status === 'Completed'}>Completed</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-[4px]">
+        <label for="cl-amc">AMC:</label>
+        <select id="cl-amc" name="amc" onchange="this.form.submit()" class="win-input">
+          <option value="All" selected={amc === 'All'}>All AMC Plans</option>
+          <option value="Active" selected={amc === 'Active'}>AMC Active</option>
+          <option value="Expired" selected={amc === 'Expired'}>AMC Expired</option>
+          <option value="Not Subscribed" selected={amc === 'Not Subscribed'}>No AMC</option>
+        </select>
+      </div>
+
+      <label class="inline-flex items-center gap-[4px] cursor-pointer">
+        <input type="checkbox" name="dues" value="1" checked={duesOnly} onchange="this.form.submit()" />
+        <span>Pending dues only</span>
+      </label>
+
+      <button type="submit" class="win-btn win-btn-sm">Find</button>
+      {(q || status !== 'All' || amc !== 'All' || duesOnly) && (
+        <a href="/clients" class="win-btn win-btn-sm">Clear</a>
+      )}
+    </form>
+
+    <!-- Dense Data Grid -->
+    <div class="win-grid-wrap">
+      <table class="win-grid">
+        <thead>
+          <tr>
+            <th>Company</th>
+            <th>Contact Person</th>
+            <th>Phone</th>
+            <th>Email</th>
+            <th>Services</th>
+            <th>Status</th>
+            <th>AMC</th>
+            <th>Next Renewal</th>
+            {!isActiveView && <th class="text-right">Pending Dues</th>}
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {clients.length === 0 ? (
+            <tr>
+              <td colspan={isActiveView ? 9 : 10}>No clients match your filters.</td>
+            </tr>
+          ) : (
+            clients.map((c) => {
+              const renewalDays = c.next_renewal_date ? daysUntil(c.next_renewal_date) : null;
+              const renewalUrgency = renewalDays !== null ? urgencyLabel(renewalDays) : null;
+              return (
+                <tr class="cursor-pointer client-row" data-href={`/clients/${c.id}`}>
+                  <td class="font-bold">
+                    <a href={`/clients/${c.id}`}>{c.company}</a>
+                  </td>
+                  <td>{c.name}</td>
+                  <td class="tabular-nums whitespace-nowrap">{c.phone || '—'}</td>
+                  <td>{c.email || '—'}</td>
+                  <td>{c.services_summary || '—'}</td>
+                  <td><StatusBadge label={c.status} /></td>
+                  <td><StatusBadge label={c.amc_status} /></td>
+                  <td class="whitespace-nowrap">
+                    {c.next_renewal_date && renewalUrgency ? (
+                      <span class="tabular-nums">
+                        {formatDate(c.next_renewal_date)} ({renewalUrgency.text})
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  {!isActiveView && (
+                    <td class="text-right tabular-nums whitespace-nowrap font-bold">
+                      {c.pending_dues > 0 ? formatCurrency(c.pending_dues) : 'Settled'}
+                    </td>
+                  )}
+                  <td class="text-right whitespace-nowrap space-x-[2px]">
+                    <a href={`/clients/${c.id}`} class="win-btn win-btn-sm">Open</a>
+                    <button
+                      type="button"
+                      class="edit-client-btn win-btn win-btn-sm"
+                      data-client={JSON.stringify(c)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="delete-client-btn win-btn win-btn-sm"
+                      data-id={c.id}
+                      data-company={c.company}
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Add / Edit Client Dialog (Win2K) -->
+  <dialog id="client-modal" class="win-dialog w-full max-w-[480px] m-auto">
+    <form id="client-form" class="flex flex-col gap-[2px]">
+      <div class="win-titlebar">
+        <span id="client-modal-title">Add New Client</span>
+        <button type="button" id="close-client-modal" class="win-title-btn" aria-label="Close">x</button>
+      </div>
+      <div class="p-[8px] space-y-[5px]">
+        <input type="hidden" name="id" id="client-id" />
+
+        <div class="flex items-center gap-[6px]">
+          <label for="client-company" class="w-[92px] shrink-0">Company *:</label>
+          <input type="text" name="company" id="client-company" required placeholder="e.g. Mehta Organic Foods" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-name" class="w-[92px] shrink-0">Contact *:</label>
+          <input type="text" name="name" id="client-name" required placeholder="e.g. Rohan Mehta" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-phone" class="w-[92px] shrink-0">Phone:</label>
+          <input type="text" name="phone" id="client-phone" placeholder="+91 98201 44120" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-whatsapp" class="w-[92px] shrink-0">WhatsApp:</label>
+          <input type="text" name="whatsapp" id="client-whatsapp" placeholder="+91 98201 44120" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-email" class="w-[92px] shrink-0">Email:</label>
+          <input type="email" name="email" id="client-email" placeholder="name@company.com" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-status" class="w-[92px] shrink-0">Status:</label>
+          <select name="status" id="client-status" class="win-input flex-1">
+            <option value="Active">Active</option>
+            <option value="Onboarding">Onboarding</option>
+            <option value="On Hold">On Hold</option>
+            <option value="Completed">Completed</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-services" class="w-[92px] shrink-0">Services:</label>
+          <input type="text" name="services_summary" id="client-services" placeholder="Website, SEO, Annual AMC" class="win-input flex-1" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="client-address" class="w-[92px] shrink-0">Address:</label>
+          <input type="text" name="address" id="client-address" placeholder="Andheri West, Mumbai" class="win-input flex-1" />
+        </div>
+
+        <!-- Initial Payment Details (Optional) -->
+        <div id="client-initial-payment-section" class="win-groupbox space-y-[5px] mt-[4px]">
+          <div class="font-bold">Payment Details (Optional)</div>
+          <div class="grid grid-cols-3 gap-[6px]">
+            <div class="flex flex-col gap-[2px]">
+              <label for="client-init-total">Total Cost (INR):</label>
+              <input type="number" name="initial_total_cost" id="client-init-total" min="0" step="100" placeholder="0" class="win-input text-right" />
+            </div>
+            <div class="flex flex-col gap-[2px]">
+              <label for="client-init-paid">Paid Now (INR):</label>
+              <input type="number" name="initial_paid_amount" id="client-init-paid" min="0" step="100" placeholder="0" class="win-input text-right" />
+            </div>
+            <div class="flex flex-col gap-[2px]">
+              <label for="client-init-method">Method:</label>
+              <select name="initial_payment_method" id="client-init-method" class="win-input">
+                <option value="UPI">UPI</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Cash">Cash</option>
+                <option value="Card">Card</option>
+                <option value="Cheque">Cheque</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-start gap-[6px]">
+          <label for="client-notes" class="w-[92px] shrink-0 pt-[2px]">Notes:</label>
+          <textarea name="notes" id="client-notes" rows="2" placeholder="Important notes..." class="win-textarea flex-1"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-[6px] pt-[8px]">
+          <button type="submit" class="win-btn win-btn-default">OK</button>
+          <button type="button" id="cancel-client-modal" class="win-btn">Cancel</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script is:inline define:vars={{ openNew }}>
+    (function () {
+      const modal = document.getElementById('client-modal');
+      const form = document.getElementById('client-form');
+      const modalTitle = document.getElementById('client-modal-title');
+      const addBtn = document.getElementById('add-client-btn');
+      const closeBtn = document.getElementById('close-client-modal');
+      const cancelBtn = document.getElementById('cancel-client-modal');
+      const initPaySection = document.getElementById('client-initial-payment-section');
+
+      function openAddModal() {
+        form.reset();
+        document.getElementById('client-id').value = '';
+        modalTitle.textContent = 'Add New Client';
+        initPaySection?.classList.remove('hidden');
+        modal.showModal();
+      }
+
+      function openEditModal(client) {
+        document.getElementById('client-id').value = client.id;
+        document.getElementById('client-company').value = client.company || '';
+        document.getElementById('client-name').value = client.name || '';
+        document.getElementById('client-phone').value = client.phone || '';
+        document.getElementById('client-whatsapp').value = client.whatsapp || '';
+        document.getElementById('client-email').value = client.email || '';
+        document.getElementById('client-status').value = client.status || 'Active';
+        document.getElementById('client-services').value = client.services_summary || '';
+        document.getElementById('client-address').value = client.address || '';
+        document.getElementById('client-notes').value = client.notes || '';
+        modalTitle.textContent = 'Edit Client';
+        initPaySection?.classList.add('hidden');
+        modal.showModal();
+      }
+
+      addBtn?.addEventListener('click', openAddModal);
+      closeBtn?.addEventListener('click', () => modal.close());
+      cancelBtn?.addEventListener('click', () => modal.close());
+      if (openNew) openAddModal();
+
+      document.querySelectorAll('.client-row').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          if (e.target instanceof Element && e.target.closest('a, button')) return;
+          const href = row.getAttribute('data-href');
+          if (href) window.location.href = href;
+        });
+      });
+
+      document.querySelectorAll('.edit-client-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const client = JSON.parse(btn.getAttribute('data-client'));
+          openEditModal(client);
+        });
+      });
+
+      document.querySelectorAll('.delete-client-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          const company = btn.getAttribute('data-company');
+          if (!confirm(`Delete "${company}" and all its projects, payments, and records?`)) return;
+          try {
+            await window.apiRequest(`/api/clients/${id}`, 'DELETE');
+            window.showToast('Client deleted.');
+            setTimeout(() => window.location.reload(), 200);
+          } catch (err) {
+            window.showToast(err.message, true);
+          }
+        });
+      });
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const id = fd.get('id');
+        const payload = {
+          company: fd.get('company'),
+          name: fd.get('name'),
+          phone: fd.get('phone'),
+          whatsapp: fd.get('whatsapp'),
+          email: fd.get('email'),
+          status: fd.get('status'),
+          services_summary: fd.get('services_summary'),
+          address: fd.get('address'),
+          notes: fd.get('notes'),
+          initial_total_cost: Number(fd.get('initial_total_cost') || 0),
+          initial_paid_amount: Number(fd.get('initial_paid_amount') || 0),
+          initial_payment_method: fd.get('initial_payment_method') || 'UPI',
+        };
+
+        try {
+          if (id) {
+            await window.apiRequest(`/api/clients/${id}`, 'PATCH', payload);
+            window.showToast('Client updated.');
+          } else {
+            const res = await window.apiRequest('/api/clients', 'POST', payload);
+            window.showToast('Client created.');
+            if (res.id) {
+              window.location.href = `/clients/${res.id}`;
+              return;
+            }
+          }
+          modal.close();
+          setTimeout(() => window.location.reload(), 200);
+        } catch (err) {
+          window.showToast(err.message, true);
+        }
+      });
+    })();
+  </script>
+</Layout>

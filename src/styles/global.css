@@ -1,0 +1,320 @@
+@import "tailwindcss";
+
+:root {
+  --desktop: #3A6EA5;
+  --face: #D4D0C8;
+  --highlight: #FFFFFF;
+  --shadow: #808080;
+  --dark-shadow: #404040;
+  --window: #FFFFFF;
+  --text: #000000;
+  --select-bg: #0A246A;
+  --select-text: #FFFFFF;
+  --title-active-start: #0A246A;
+  --title-active-end: #A6CAF0;
+  --title-inactive-start: #808080;
+  --title-inactive-end: #C0C0C0;
+  --mdi-workspace: #808080;
+  --folder: #F7D774;
+}
+
+@layer base {
+  *, *::before, *::after {
+    border-radius: 0px !important;
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--desktop);
+    color: var(--text);
+    font-family: Tahoma, "Microsoft Sans Serif", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 18px;
+    -webkit-font-smoothing: none;
+  }
+
+  h1, h2, h3, h4, p, td, th, label, input, select, textarea, button, a, span, div {
+    font-family: Tahoma, "Microsoft Sans Serif", Arial, sans-serif;
+    font-size: 13px;
+  }
+
+  a, a:visited {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 1px dotted #000000;
+    outline-offset: -2px;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Windows 2000 Bevel Recipes */
+.win-raised {
+  background: #D4D0C8;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+.win-sunken {
+  background: #FFFFFF;
+  box-shadow:
+    inset  1px  1px #808080,
+    inset -1px -1px #FFFFFF,
+    inset  2px  2px #404040,
+    inset -2px -2px #D4D0C8;
+}
+
+.win-status-panel {
+  background: #D4D0C8;
+  box-shadow:
+    inset  1px  1px #808080,
+    inset -1px -1px #FFFFFF;
+}
+
+.win-sep-h {
+  height: 2px;
+  box-shadow: inset 0 1px #808080, inset 0 -1px #FFFFFF;
+}
+
+.win-sep-v {
+  width: 2px;
+  box-shadow: inset 1px 0 #808080, inset -1px 0 #FFFFFF;
+}
+
+.win-titlebar {
+  height: 22px;
+  padding: 0 3px 0 6px;
+  background: linear-gradient(90deg, #0A246A, #A6CAF0);
+  color: #FFFFFF;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.win-titlebar-inactive {
+  background: linear-gradient(90deg, #808080, #C0C0C0);
+}
+
+.win-title-btn {
+  width: 16px;
+  height: 14px;
+  background: #D4D0C8;
+  color: #000000;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+.win-title-btn:active {
+  box-shadow: inset 1px 1px #404040, inset -1px -1px #FFFFFF;
+}
+
+.win-btn {
+  height: 26px;
+  min-width: 78px;
+  padding: 0 10px;
+  background: #D4D0C8;
+  color: #000000;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+.win-btn:active {
+  box-shadow: inset 1px 1px #404040, inset -1px -1px #FFFFFF;
+  padding: 1px 7px 0 9px;
+}
+
+.win-btn-sm {
+  height: 22px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.win-btn-default {
+  outline: 1px solid #000000;
+  outline-offset: -4px;
+}
+
+.win-toolbar-btn {
+  height: 25px;
+  min-width: 60px;
+  padding: 0 8px;
+  background: #D4D0C8;
+  color: #000000;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+.win-toolbar-btn:active {
+  box-shadow: inset 1px 1px #404040, inset -1px -1px #FFFFFF;
+}
+
+.win-input {
+  height: 24px;
+  padding: 0 5px;
+  background: #FFFFFF;
+  color: #000000;
+  border: none;
+  box-shadow:
+    inset  1px  1px #808080,
+    inset -1px -1px #FFFFFF,
+    inset  2px  2px #404040,
+    inset -2px -2px #D4D0C8;
+}
+
+.win-textarea {
+  padding: 3px;
+  background: #FFFFFF;
+  color: #000000;
+  border: none;
+  box-shadow:
+    inset  1px  1px #808080,
+    inset -1px -1px #FFFFFF,
+    inset  2px  2px #404040,
+    inset -2px -2px #D4D0C8;
+}
+
+/* Win2K Data Grid */
+.win-grid-wrap {
+  background: #FFFFFF;
+  box-shadow:
+    inset  1px  1px #808080,
+    inset -1px -1px #FFFFFF,
+    inset  2px  2px #404040,
+    inset -2px -2px #D4D0C8;
+  padding: 2px;
+  overflow-x: auto;
+}
+
+.win-grid {
+  width: 100%;
+  border-collapse: collapse;
+  background: #FFFFFF;
+}
+
+.win-grid thead th {
+  height: 23px;
+  padding: 2px 6px;
+  background: #D4D0C8;
+  color: #000000;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+.win-grid thead th.text-right {
+  text-align: right;
+}
+
+.win-grid tbody td {
+  height: 22px;
+  padding: 2px 6px;
+  border-right: 1px solid #D4D0C8;
+  border-bottom: 1px solid #D4D0C8;
+  color: #000000;
+  vertical-align: middle;
+}
+
+.win-grid tbody tr:hover td {
+  background: #EFEFEF;
+}
+
+.win-grid tbody tr.selected td {
+  background: #0A246A;
+  color: #FFFFFF;
+}
+
+/* Win2K Tabs */
+.win-tab {
+  padding: 3px 12px;
+  background: #D4D0C8;
+  color: #000000;
+  border-top: 1px solid #FFFFFF;
+  border-left: 1px solid #FFFFFF;
+  border-right: 1px solid #404040;
+  border-bottom: none;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+
+.win-tab-active {
+  padding: 4px 12px;
+  margin-top: -2px;
+  font-weight: 700;
+  position: relative;
+  z-index: 2;
+}
+
+/* Win2K Dialog */
+dialog.win-dialog {
+  border: none;
+  padding: 3px;
+  background: #D4D0C8;
+  color: #000000;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset  1px  1px #FFFFFF,
+    inset -2px -2px #808080,
+    inset  2px  2px #D4D0C8;
+}
+
+dialog.win-dialog::backdrop {
+  background: transparent;
+}
+
+.win-groupbox {
+  border: 1px solid #808080;
+  box-shadow: inset 1px 1px #FFFFFF;
+  padding: 8px;
+  background: #D4D0C8;
+}

@@ -1,0 +1,434 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ClientPicker from '../components/ClientPicker.astro';
+import StatusBadge from '../components/StatusBadge.astro';
+import { listAllPayments, listClientsWithStats, listDueAmcContracts, listPendingPayments } from '../lib/db';
+import { formatCurrency, formatDate, todayIso } from '../lib/format';
+
+const payments = listAllPayments();
+const allPending = listPendingPayments();
+const pendingBillEntries = allPending.filter((p) => !p.reference.startsWith('AMC-'));
+const pendingAmcEntries = allPending.filter((p) => p.reference.startsWith('AMC-'));
+const dueAmcs = listDueAmcContracts().filter((a) => a.status === 'Expired');
+const clients = listClientsWithStats();
+const clientsWithBillDue = clients.filter((c) => c.bill_outstanding > 0);
+const clientsWithAnyDue = clients.filter((c) => c.bill_outstanding > 0 || c.amc_outstanding > 0);
+const today = todayIso();
+
+const totalCost = clients.reduce((s, c) => s + c.total_project_cost, 0);
+const totalReceived = payments.filter((p) => p.status === 'Received').reduce((s, p) => s + p.amount, 0);
+const totalBillOutstanding = clients.reduce((s, c) => s + c.bill_outstanding, 0);
+const totalAmcOutstanding = clients.reduce((s, c) => s + c.amc_outstanding, 0);
+const totalPending = totalBillOutstanding + totalAmcOutstanding;
+---
+
+<Layout title="Payments & Outstanding" activeNav="payments">
+  <!-- Top Summary & Action Bar -->
+  <div class="flex flex-wrap items-center justify-between gap-[8px] mb-[8px]">
+    <div class="flex flex-wrap items-center gap-[8px]">
+      <div class="win-status-panel px-[8px] py-[3px]">
+        Total Billed: <strong class="tabular-nums">{formatCurrency(totalCost)}</strong>
+      </div>
+      <div class="win-status-panel px-[8px] py-[3px]">
+        Received: <strong class="tabular-nums">{formatCurrency(totalReceived)}</strong>
+      </div>
+      <div class="win-status-panel px-[8px] py-[3px]">
+        Bill Outstanding: <strong class="tabular-nums">{formatCurrency(totalBillOutstanding)}</strong>
+      </div>
+      <div class="win-status-panel px-[8px] py-[3px]">
+        AMC Due: <strong class="tabular-nums">{formatCurrency(totalAmcOutstanding)}</strong>
+      </div>
+    </div>
+
+    <button type="button" id="open-global-payment" class="win-btn win-btn-default">
+      Record Payment...
+    </button>
+  </div>
+
+  <!-- 2-Column Split: Bill Outstanding | AMC / Running Services Outstanding -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-[8px] mb-[8px]">
+    <!-- Card 1: Bill Outstanding -->
+    <section class="win-groupbox space-y-[6px]">
+      <div class="flex items-center justify-between">
+        <span class="font-bold">Bill Outstanding (Website / Software / Projects)</span>
+        <span class="font-bold tabular-nums">{formatCurrency(totalBillOutstanding)}</span>
+      </div>
+
+      <div class="win-grid-wrap">
+        <table class="win-grid">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Services</th>
+              <th class="text-right">Due</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clientsWithBillDue.length === 0 && pendingBillEntries.length === 0 ? (
+              <tr>
+                <td colspan="4">No pending website or software bills.</td>
+              </tr>
+            ) : (
+              clientsWithBillDue.map((c) => {
+                const pendingEntry = pendingBillEntries.find((p) => p.client_id === c.id);
+                return (
+                  <tr>
+                    <td class="font-bold">
+                      <a href={`/clients/${c.id}#payments`}>{c.company}</a>
+                    </td>
+                    <td>{c.services_summary || c.name}</td>
+                    <td class="text-right tabular-nums font-bold">{formatCurrency(c.bill_outstanding)}</td>
+                    <td class="text-right">
+                      {pendingEntry ? (
+                        <button
+                          type="button"
+                          class="mark-paid-btn win-btn win-btn-sm"
+                          data-id={pendingEntry.id}
+                          data-company={c.company}
+                        >
+                          Mark Paid
+                        </button>
+                      ) : (
+                        <a href={`/clients/${c.id}#payments`} class="win-btn win-btn-sm">Open</a>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Card 2: AMC / Running Services Outstanding -->
+    <section class="win-groupbox space-y-[6px]">
+      <div class="flex items-center justify-between">
+        <span class="font-bold">AMC / Running Services Outstanding (Expired / Due Cycles)</span>
+        <span class="font-bold tabular-nums">{formatCurrency(totalAmcOutstanding)}</span>
+      </div>
+
+      <div class="win-grid-wrap">
+        <table class="win-grid">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Plan / Cycle</th>
+              <th>Due Date</th>
+              <th class="text-right">Amount</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pendingAmcEntries.length === 0 && dueAmcs.length === 0 ? (
+              <tr>
+                <td colspan="5">No pending or expired AMC dues right now.</td>
+              </tr>
+            ) : (
+              <>
+                {pendingAmcEntries.map((p) => (
+                  <tr>
+                    <td class="font-bold">
+                      <a href={`/clients/${p.client_id}#amc`}>{p.client_company}</a>
+                    </td>
+                    <td>{p.notes || 'AMC Cycle Due'}</td>
+                    <td class="tabular-nums">{formatDate(p.due_date)}</td>
+                    <td class="text-right tabular-nums font-bold">{formatCurrency(p.amount)}</td>
+                    <td class="text-right">
+                      <button
+                        type="button"
+                        class="mark-paid-btn win-btn win-btn-sm"
+                        data-id={p.id}
+                        data-company={p.client_company}
+                      >
+                        Mark Paid
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {dueAmcs.map((a) => (
+                  <tr>
+                    <td class="font-bold">
+                      <a href={`/clients/${a.client_id}#amc`}>{a.client_company}</a>
+                    </td>
+                    <td>{a.plan_name}</td>
+                    <td class="tabular-nums">{formatDate(a.expiry_date)}</td>
+                    <td class="text-right tabular-nums font-bold">{formatCurrency(a.annual_fee)}</td>
+                    <td class="text-right">
+                      <a href={`/clients/${a.client_id}#amc`} class="win-btn win-btn-sm">Open</a>
+                    </td>
+                  </tr>
+                ))}
+              </>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- 3rd Section: Client-Wise Total Outstanding (Bill + AMC) -->
+  <section class="win-groupbox space-y-[6px] mb-[8px]">
+    <div class="flex items-center justify-between">
+      <span class="font-bold">Client-Wise Total Outstanding (Website / Project + AMC)</span>
+      <span class="font-bold tabular-nums">Grand Total: {formatCurrency(totalPending)}</span>
+    </div>
+
+    <div class="win-grid-wrap">
+      <table class="win-grid">
+        <thead>
+          <tr>
+            <th>Client</th>
+            <th>Contact</th>
+            <th class="text-right">Website / Project Due</th>
+            <th class="text-right">AMC Due</th>
+            <th class="text-right">Total Outstanding</th>
+            <th class="text-right">Profile</th>
+          </tr>
+        </thead>
+        <tbody>
+          {clientsWithAnyDue.length === 0 ? (
+            <tr>
+              <td colspan="6">All clients are settled.</td>
+            </tr>
+          ) : (
+            clientsWithAnyDue.map((c) => (
+              <tr class="cursor-pointer" onclick={`window.location.href='/clients/${c.id}#payments'`}>
+                <td class="font-bold">{c.company}</td>
+                <td>{c.name}</td>
+                <td class="text-right tabular-nums">{formatCurrency(c.bill_outstanding)}</td>
+                <td class="text-right tabular-nums">{formatCurrency(c.amc_outstanding)}</td>
+                <td class="text-right tabular-nums font-bold">{formatCurrency(c.bill_outstanding + c.amc_outstanding)}</td>
+                <td class="text-right">
+                  <a href={`/clients/${c.id}#payments`} class="win-btn win-btn-sm">Open</a>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- All Payment Records -->
+  <section class="win-groupbox space-y-[6px]">
+    <div class="font-bold">All Payment Records</div>
+    <div class="win-grid-wrap">
+      <table class="win-grid">
+        <thead>
+          <tr>
+            <th>Date / Due Date</th>
+            <th>Client</th>
+            <th>Status</th>
+            <th>Method</th>
+            <th>Reference</th>
+            <th>Notes</th>
+            <th class="text-right">Amount</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {payments.length === 0 ? (
+            <tr>
+              <td colspan="8">No payments recorded yet.</td>
+            </tr>
+          ) : (
+            payments.map((p) => {
+              const isPending = p.status === 'Pending';
+              return (
+                <tr>
+                  <td class="tabular-nums">
+                    {isPending ? (p.due_date ? `Due ${formatDate(p.due_date)}` : 'Pending') : formatDate(p.payment_date)}
+                  </td>
+                  <td class="font-bold">
+                    <a href={`/clients/${p.client_id}#payments`}>{p.client_company}</a>
+                  </td>
+                  <td><StatusBadge label={p.status} tone={isPending ? 'amber' : 'green'} /></td>
+                  <td>{isPending ? '—' : p.method}</td>
+                  <td>{p.reference || '—'}</td>
+                  <td>{p.notes || '—'}</td>
+                  <td class="text-right tabular-nums font-bold">
+                    {isPending ? formatCurrency(p.amount) : `+${formatCurrency(p.amount)}`}
+                  </td>
+                  <td class="text-right whitespace-nowrap space-x-[2px]">
+                    {isPending && (
+                      <button
+                        type="button"
+                        class="mark-paid-btn win-btn win-btn-sm"
+                        data-id={p.id}
+                        data-company={p.client_company}
+                      >
+                        Mark Paid
+                      </button>
+                    )}
+                    <button type="button" class="delete-payment-btn win-btn win-btn-sm" data-id={p.id}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Record Payment Dialog -->
+  <dialog id="global-payment-modal" class="win-dialog w-full max-w-[400px] m-auto">
+    <form id="global-payment-form" class="flex flex-col gap-[2px]">
+      <div class="win-titlebar">
+        <span id="gp-modal-title">Record Client Payment</span>
+        <button type="button" id="close-global-payment" class="win-title-btn" aria-label="Close">x</button>
+      </div>
+      <div class="p-[8px] space-y-[5px]">
+        <div class="flex items-center gap-[6px]">
+          <span class="w-[92px] shrink-0">Type:</span>
+          <div class="flex items-center gap-[10px]">
+            <label class="inline-flex items-center gap-[4px] cursor-pointer">
+              <input type="radio" name="status" value="Received" checked class="gp-status-radio" />
+              <span>Payment Received</span>
+            </label>
+            <label class="inline-flex items-center gap-[4px] cursor-pointer">
+              <input type="radio" name="status" value="Pending" class="gp-status-radio" />
+              <span>Pending Due</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="pay-cp-input" class="w-[92px] shrink-0">Client:</label>
+          <ClientPicker
+            name="client_id"
+            clients={clients}
+            required={true}
+            showDues={true}
+            placeholder="Type client name..."
+            idPrefix="pay-cp"
+          />
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-amount" class="w-[92px] shrink-0">Amount (INR):</label>
+          <input id="gp-amount" type="number" name="amount" required min="1" step="1" placeholder="15000" class="win-input flex-1 text-right" />
+        </div>
+
+        <div id="gp-date-received-wrap" class="flex items-center gap-[6px]">
+          <label for="gp-pdate" class="w-[92px] shrink-0">Payment Date:</label>
+          <input id="gp-pdate" type="date" name="payment_date" value={today} class="win-input flex-1" />
+        </div>
+
+        <div id="gp-date-due-wrap" class="hidden flex items-center gap-[6px]">
+          <label for="gp-ddate" class="w-[92px] shrink-0">Due Date:</label>
+          <input id="gp-ddate" type="date" name="due_date" value={today} class="win-input flex-1" />
+        </div>
+
+        <div id="gp-method-row" class="space-y-[5px]">
+          <div class="flex items-center gap-[6px]">
+            <label for="gp-method" class="w-[92px] shrink-0">Method:</label>
+            <select id="gp-method" name="method" class="win-input flex-1">
+              <option value="UPI">UPI</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Card">Card</option>
+              <option value="Cash">Cash</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-[6px]">
+            <label for="gp-ref" class="w-[92px] shrink-0">Reference #:</label>
+            <input id="gp-ref" type="text" name="reference" placeholder="UPI / NEFT / Inv #" class="win-input flex-1" />
+          </div>
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-notes" class="w-[92px] shrink-0">Notes:</label>
+          <input id="gp-notes" type="text" name="notes" placeholder="Website balance, AMC fee..." class="win-input flex-1" />
+        </div>
+
+        <div class="flex justify-end gap-[6px] pt-[8px]">
+          <button type="submit" id="gp-submit-btn" class="win-btn win-btn-default">OK</button>
+          <button type="button" id="cancel-global-payment" class="win-btn">Cancel</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script is:inline define:vars={{ today }}>
+    (function () {
+      const modal = document.getElementById('global-payment-modal');
+      const form = document.getElementById('global-payment-form');
+      const titleEl = document.getElementById('gp-modal-title');
+      const recvWrap = document.getElementById('gp-date-received-wrap');
+      const dueWrap = document.getElementById('gp-date-due-wrap');
+      const methodRow = document.getElementById('gp-method-row');
+
+      function syncMode(mode) {
+        const isPending = mode === 'Pending';
+        titleEl.textContent = isPending ? 'Add Pending Payment (Due)' : 'Record Payment Received';
+        recvWrap.classList.toggle('hidden', isPending);
+        dueWrap.classList.toggle('hidden', !isPending);
+        methodRow.classList.toggle('hidden', isPending);
+      }
+
+      document.querySelectorAll('.gp-status-radio').forEach((r) => {
+        r.addEventListener('change', () => syncMode(r.value));
+      });
+
+      document.getElementById('open-global-payment')?.addEventListener('click', () => {
+        form.querySelector('input[name="status"][value="Received"]').checked = true;
+        syncMode('Received');
+        modal.showModal();
+      });
+
+      document.getElementById('close-global-payment')?.addEventListener('click', () => modal.close());
+      document.getElementById('cancel-global-payment')?.addEventListener('click', () => modal.close());
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        try {
+          await window.apiRequest('/api/payments', 'POST', Object.fromEntries(fd.entries()));
+          window.showToast(fd.get('status') === 'Pending' ? 'Pending payment saved.' : 'Payment recorded.');
+          setTimeout(() => window.location.reload(), 200);
+        } catch (err) {
+          window.showToast(err.message, true);
+        }
+      });
+
+      document.querySelectorAll('.mark-paid-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          const company = btn.getAttribute('data-company');
+          if (!confirm(`Mark pending payment from "${company}" as Paid today?`)) return;
+          try {
+            await window.apiRequest(`/api/payments/${id}`, 'PATCH', {
+              mark_paid: true,
+              payment_date: today,
+              method: 'UPI',
+            });
+            window.showToast('Marked as paid.');
+            setTimeout(() => window.location.reload(), 200);
+          } catch (err) {
+            window.showToast(err.message, true);
+          }
+        });
+      });
+
+      document.querySelectorAll('.delete-payment-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          if (!confirm('Delete this payment record?')) return;
+          try {
+            await window.apiRequest(`/api/payments/${id}`, 'DELETE');
+            window.showToast('Payment deleted.');
+            setTimeout(() => window.location.reload(), 200);
+          } catch (err) {
+            window.showToast(err.message, true);
+          }
+        });
+      });
+    })();
+  </script>
+</Layout>

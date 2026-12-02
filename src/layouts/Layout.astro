@@ -1,0 +1,370 @@
+---
+import '../styles/global.css';
+import { getDashboardSummary } from '../lib/db';
+import { formatDate, todayIso, urgencyLabel } from '../lib/format';
+
+interface Props {
+  title: string;
+  activeNav?: 'dashboard' | 'clients' | 'renewals' | 'payments';
+}
+
+const { title, activeNav = 'dashboard' } = Astro.props;
+const summary = getDashboardSummary();
+const alertCount = summary.urgentRenewalsCount + summary.openRemindersCount;
+const today = formatDate(todayIso());
+
+const isAllClients = Astro.url.pathname === '/clients' && !Astro.url.searchParams.get('dues') && Astro.url.searchParams.get('status') !== 'Active';
+const isActiveClients = Astro.url.pathname === '/clients' && Astro.url.searchParams.get('status') === 'Active';
+const isPendingDues = Astro.url.pathname === '/clients' && Astro.url.searchParams.get('dues') === '1';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title} — DAVLABS SOLUTIONS ERP</title>
+  </head>
+  <body class="min-h-screen w-full bg-[#D4D0C8] p-0 m-0 flex">
+    <!-- Main Windows 2000 Application Window (Maximized Full Screen) -->
+    <div id="main-erp-window" class="win-raised w-full min-h-screen p-[3px] flex flex-col gap-[2px]">
+      <!-- 1. Title Bar (18px) -->
+      <div id="main-titlebar" class="win-titlebar shrink-0">
+        <div class="flex items-center gap-[4px] min-w-0">
+          <span class="w-[12px] h-[12px] bg-[#FFFFFF] text-[#0A246A] font-bold text-[8px] flex items-center justify-center shrink-0">
+            D
+          </span>
+          <span class="truncate">DAVLABS SOLUTIONS — Client Management Suite</span>
+        </div>
+        <div class="flex items-center gap-[2px] shrink-0">
+          <button type="button" class="win-title-btn" aria-label="Minimize window">_</button>
+          <button type="button" class="win-title-btn" aria-label="Maximize window">□</button>
+          <button type="button" class="win-title-btn ml-[2px]" aria-label="Close window">x</button>
+        </div>
+      </div>
+
+      <!-- 2. Menu Bar -->
+      <nav class="flex items-center gap-[2px] px-[2px] py-[1px] shrink-0" aria-label="Menu Bar">
+        <a href="/clients?new=1" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>F</u>ile</a>
+        <a href="/clients" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>C</u>lients</a>
+        <a href="/renewals" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>R</u>enewals</a>
+        <a href="/payments" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>P</u>ayments</a>
+        <a href="/" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>V</u>iew</a>
+        <button type="button" id="menu-alerts-btn" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white cursor-pointer"><u>A</u>lerts ({alertCount})</button>
+      </nav>
+
+      <div class="win-sep-h shrink-0"></div>
+
+      <!-- 3. Toolbar (31px) -->
+      <div class="h-[31px] px-[3px] py-[2px] flex items-center gap-[3px] shrink-0 overflow-x-auto">
+        <a href="/clients?new=1" class="win-toolbar-btn">New</a>
+        <a href="/clients" class="win-toolbar-btn">Clients</a>
+        <a href="/renewals" class="win-toolbar-btn">Renewals</a>
+        <a href="/payments" class="win-toolbar-btn">Payments</a>
+        <div class="win-sep-v h-[20px] mx-[2px]"></div>
+        <button type="button" id="notif-toggle" class="win-toolbar-btn relative">
+          Alerts ({alertCount})
+        </button>
+        <button type="button" onclick="window.location.reload()" class="win-toolbar-btn">Refresh</button>
+        <div class="win-sep-v h-[20px] mx-[2px]"></div>
+        <a href="/" class="win-toolbar-btn">Home</a>
+      </div>
+
+      <div class="win-sep-h shrink-0"></div>
+
+      <!-- Alerts Dropdown Panel (Win2K Raised Popup) -->
+      <div class="relative">
+        <div
+          id="notif-panel"
+          class="hidden absolute right-2 top-0 w-80 sm:w-96 win-raised p-[3px] z-50"
+        >
+          <div class="win-titlebar">
+            <span>Reminders &amp; Alerts ({alertCount})</span>
+            <button type="button" id="close-notif-panel" class="win-title-btn" aria-label="Close alerts">x</button>
+          </div>
+          <div class="win-sunken p-[4px] mt-[2px] max-h-64 overflow-y-auto space-y-[2px]">
+            {
+              summary.urgentRenewals.length === 0 && summary.openReminders.length === 0 ? (
+                <div class="p-2 text-center">No urgent renewals or reminders.</div>
+              ) : (
+                <>
+                  {summary.urgentRenewals.slice(0, 4).map((r) => {
+                    const u = urgencyLabel(r.days_remaining);
+                    return (
+                      <a
+                        href={`/clients/${r.client_id}`}
+                        class="block px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white border-b border-[#D4D0C8]"
+                      >
+                        <div class="flex justify-between gap-2 font-bold">
+                          <span class="truncate">{r.title}</span>
+                          <span>{u.text}</span>
+                        </div>
+                        <div class="truncate">{r.client_company} — {formatDate(r.due_date)}</div>
+                      </a>
+                    );
+                  })}
+                  {summary.openReminders.slice(0, 4).map((rem) => (
+                    <a
+                      href={rem.client_id ? `/clients/${rem.client_id}` : '/'}
+                      class="block px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white border-b border-[#D4D0C8]"
+                    >
+                      <div class="flex justify-between gap-2 font-bold">
+                        <span class="truncate">{rem.title}</span>
+                        <span>{formatDate(rem.due_date)}</span>
+                      </div>
+                      <div class="truncate">{rem.client_company || 'General Reminder'}</div>
+                    </a>
+                  ))}
+                </>
+              )
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Main Body: Navigator (206px) + MDI Workspace (#808080) -->
+      <div class="flex-1 flex flex-col md:flex-row gap-[2px] min-h-0">
+        <!-- Left Navigator Tree View (220px) -->
+        <aside id="app-sidebar" class="win-raised w-full md:w-[220px] p-[3px] flex flex-col gap-[2px] shrink-0">
+          <div class="win-titlebar" style="height: 20px;">
+            <span>Navigator</span>
+            <button type="button" id="nav-collapse-btn" class="win-title-btn" aria-label="Toggle Navigator">x</button>
+          </div>
+          <div id="nav-tree-body" class="win-sunken flex-1 p-[5px_4px] space-y-[2px]">
+            <!-- Root Folder Node -->
+            <div class="flex items-center gap-[5px] h-[22px] px-[2px] font-bold">
+              <span class="inline-flex items-center justify-center w-[10px] h-[10px] border border-[#808080] bg-white text-[9px] leading-none">-</span>
+              <span class="inline-block w-[14px] h-[11px] bg-[#F7D774] border border-[#7A6200]"></span>
+              <span>DAVLABS ERP</span>
+            </div>
+
+            <!-- Tree Children (20px indent) -->
+            <div class="pl-[20px] space-y-[2px]">
+              <a
+                href="/"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  activeNav === 'dashboard' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Overview</span>
+              </a>
+
+              <a
+                href="/clients"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  isAllClients ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Clients</span>
+              </a>
+
+              <a
+                href="/clients?status=Active"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  isActiveClients ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Active Clients</span>
+              </a>
+
+              <a
+                href="/clients?dues=1"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  isPendingDues ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Pending Dues</span>
+              </a>
+
+              <a
+                href="/renewals"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  activeNav === 'renewals' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Renewals &amp; Deadlines</span>
+              </a>
+
+              <a
+                href="/payments"
+                class={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                  activeNav === 'payments' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                }`}
+              >
+                <span class="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                <span>Payments &amp; Bills</span>
+              </a>
+            </div>
+          </div>
+        </aside>
+
+        <!-- MDI Workspace (#808080 sunken) holding Child Window -->
+        <div class="flex-1 bg-[#808080] win-sunken p-[8px] sm:p-[10px] min-w-0 flex flex-col">
+          <div class="win-raised flex-1 p-[3px] flex flex-col gap-[2px] min-w-0">
+            <!-- Child Window Title Bar -->
+            <div class="win-titlebar shrink-0">
+              <div class="flex items-center gap-[4px] min-w-0">
+                <span class="w-[10px] h-[10px] bg-[#FFFFFF] border border-[#404040] shrink-0"></span>
+                <span class="truncate">{title}</span>
+              </div>
+              <div class="flex items-center gap-[2px] shrink-0">
+                <span class="win-title-btn">_</span>
+                <span class="win-title-btn">□</span>
+                <span class="win-title-btn ml-[2px]">x</span>
+              </div>
+            </div>
+
+            <!-- Child Window Body -->
+            <main class="flex-1 p-[8px] bg-[#D4D0C8] overflow-x-auto">
+              <slot />
+            </main>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Status Bar (24px) -->
+      <footer class="h-[24px] flex items-center gap-[2px] shrink-0">
+        <div id="win-status-msg" class="win-status-panel flex-1 h-full px-[5px] flex items-center truncate">
+          Ready
+        </div>
+        <div class="win-status-panel h-full px-[8px] flex items-center shrink-0 hidden sm:flex">
+          User: Admin
+        </div>
+        <div class="win-status-panel h-full px-[8px] flex items-center shrink-0 hidden sm:flex">
+          DAVLABS
+        </div>
+        <div class="win-status-panel h-full px-[8px] flex items-center shrink-0 tabular-nums">
+          {today}
+        </div>
+      </footer>
+    </div>
+
+    <script is:inline>
+      // Navigator close toggle
+      (function () {
+        const btn = document.getElementById('nav-collapse-btn');
+        const body = document.getElementById('nav-tree-body');
+        btn?.addEventListener('click', () => body?.classList.toggle('hidden'));
+      })();
+
+      // Alerts popup toggle
+      (function () {
+        const btn = document.getElementById('notif-toggle');
+        const menuBtn = document.getElementById('menu-alerts-btn');
+        const closeBtn = document.getElementById('close-notif-panel');
+        const panel = document.getElementById('notif-panel');
+        if (!panel) return;
+        const toggle = (e) => {
+          e.stopPropagation();
+          panel.classList.toggle('hidden');
+        };
+        btn?.addEventListener('click', toggle);
+        menuBtn?.addEventListener('click', toggle);
+        closeBtn?.addEventListener('click', () => panel.classList.add('hidden'));
+        document.addEventListener('click', (e) => {
+          if (!panel.contains(e.target) && e.target !== btn && e.target !== menuBtn) {
+            panel.classList.add('hidden');
+          }
+        });
+      })();
+
+      // Keyboard navigation in dialogs: Enter -> next field (or Save on blank textarea), Esc -> prev field / close, Ctrl+A -> Save
+      let skipNextDialogCancel = false;
+
+      document.addEventListener('cancel', (e) => {
+        if (skipNextDialogCancel) {
+          e.preventDefault();
+          skipNextDialogCancel = false;
+        }
+      }, true);
+
+      document.addEventListener('keydown', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        const form = target.closest('dialog form');
+        if (!form) return;
+
+        const getFields = () =>
+          Array.from(
+            form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button[type="submit"]:not([disabled])')
+          ).filter((el) => el.offsetParent !== null);
+
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          form.requestSubmit();
+          return;
+        }
+
+        if (e.key === 'Escape') {
+          const fields = getFields();
+          const idx = fields.indexOf(target);
+          if (idx > 0) {
+            e.preventDefault();
+            skipNextDialogCancel = true;
+            const prev = fields[idx - 1];
+            prev.focus();
+            if (prev instanceof HTMLInputElement && prev.type !== 'radio' && prev.type !== 'checkbox' && prev.type !== 'date') {
+              prev.select?.();
+            }
+          }
+          return;
+        }
+
+        if (e.key !== 'Enter') return;
+
+        const tag = target.tagName.toLowerCase();
+        if (tag === 'button') return;
+        if (target instanceof HTMLInputElement && (target.type === 'submit' || target.type === 'button')) return;
+
+        if (target instanceof HTMLTextAreaElement) {
+          const val = target.value;
+          const pos = target.selectionStart ?? val.length;
+          const beforeCursor = val.slice(0, pos);
+          const currentLine = beforeCursor.split('\n').pop() ?? '';
+          const isAtEnd = pos === val.length;
+          if (!(isAtEnd && (val.trim() === '' || currentLine.trim() === ''))) {
+            return;
+          }
+          target.value = val.replace(/\n+$/, '');
+        }
+
+        e.preventDefault();
+        const fields = getFields();
+        const idx = fields.indexOf(target);
+        if (idx >= 0 && idx < fields.length - 1) {
+          const next = fields[idx + 1];
+          next.focus();
+          if (next instanceof HTMLInputElement && next.type !== 'radio' && next.type !== 'checkbox' && next.type !== 'date') {
+            next.select?.();
+          }
+        }
+      });
+
+      // Win2K Status Bar feedback (replaces modern toasts)
+      window.showToast = function (message, isError = false) {
+        const el = document.getElementById('win-status-msg');
+        if (!el) return;
+        el.textContent = (isError ? 'Error: ' : '') + message;
+        el.style.fontWeight = isError ? '700' : '400';
+      };
+
+      window.apiRequest = async function (url, method, body) {
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Operation failed');
+        }
+        return data;
+      };
+    </script>
+  </body>
+</html>

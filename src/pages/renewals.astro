@@ -1,0 +1,118 @@
+---
+import Layout from '../layouts/Layout.astro';
+import StatusBadge from '../components/StatusBadge.astro';
+import { listAllRenewals } from '../lib/db';
+import { formatCurrency, formatDate, urgencyLabel } from '../lib/format';
+
+const kind = Astro.url.searchParams.get('kind') ?? 'all';
+const windowFilter = Astro.url.searchParams.get('window') ?? 'all';
+
+const allItems = listAllRenewals();
+const allCount = allItems.length;
+const domainCount = allItems.filter((i) => i.kind === 'domain').length;
+const amcCount = allItems.filter((i) => i.kind === 'amc').length;
+const projectCount = allItems.filter((i) => i.kind === 'project').length;
+
+let items = allItems;
+if (kind !== 'all') items = items.filter((i) => i.kind === kind);
+if (windowFilter === 'urgent') items = items.filter((i) => i.days_remaining <= 7);
+else if (windowFilter === '30days') items = items.filter((i) => i.days_remaining <= 30);
+---
+
+<Layout title="Renewals & Deadlines" activeNav="renewals">
+  <!-- Win2K Tabs + Timeframe Filter -->
+  <div class="flex flex-wrap items-end justify-between gap-[6px]">
+    <div class="flex items-end gap-[2px] pl-[2px]">
+      <a
+        href={windowFilter !== 'all' ? `/renewals?window=${windowFilter}` : '/renewals'}
+        class={`win-tab ${kind === 'all' ? 'win-tab-active' : ''}`}
+      >
+        All ({allCount})
+      </a>
+      <a
+        href={`/renewals?kind=domain${windowFilter !== 'all' ? `&window=${windowFilter}` : ''}`}
+        class={`win-tab ${kind === 'domain' ? 'win-tab-active' : ''}`}
+      >
+        Domains &amp; Hosting ({domainCount})
+      </a>
+      <a
+        href={`/renewals?kind=amc${windowFilter !== 'all' ? `&window=${windowFilter}` : ''}`}
+        class={`win-tab ${kind === 'amc' ? 'win-tab-active' : ''}`}
+      >
+        AMC Plans ({amcCount})
+      </a>
+      <a
+        href={`/renewals?kind=project${windowFilter !== 'all' ? `&window=${windowFilter}` : ''}`}
+        class={`win-tab ${kind === 'project' ? 'win-tab-active' : ''}`}
+      >
+        Project Deadlines ({projectCount})
+      </a>
+    </div>
+
+    <form method="GET" action="/renewals" class="flex items-center gap-[6px] pb-[4px]">
+      {kind !== 'all' && <input type="hidden" name="kind" value={kind} />}
+      <label for="ren-window">Window:</label>
+      <select id="ren-window" name="window" onchange="this.form.submit()" class="win-input">
+        <option value="all" selected={windowFilter === 'all'}>All Upcoming Dates</option>
+        <option value="urgent" selected={windowFilter === 'urgent'}>Overdue &amp; Next 7 Days</option>
+        <option value="30days" selected={windowFilter === '30days'}>Within 30 Days</option>
+      </select>
+    </form>
+  </div>
+
+  <!-- Tab Panel (Raised) -->
+  <div class="win-raised p-[8px]">
+    <div class="win-grid-wrap">
+      <table class="win-grid">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Details</th>
+            <th>Client</th>
+            <th>Category</th>
+            <th>Due Date</th>
+            <th>Urgency</th>
+            <th class="text-right">Amount</th>
+            <th class="text-right">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.length === 0 ? (
+            <tr>
+              <td colspan="8">No renewals or deadlines match your filter.</td>
+            </tr>
+          ) : (
+            items.map((item) => {
+              const u = urgencyLabel(item.days_remaining);
+              const kindLabel =
+                item.kind === 'domain'
+                  ? 'Domain / Hosting'
+                  : item.kind === 'amc'
+                    ? 'AMC Plan'
+                    : 'Project Deadline';
+              return (
+                <tr class="cursor-pointer" onclick={`window.location.href='/clients/${item.client_id}#${item.kind === 'domain' ? 'domains' : item.kind === 'amc' ? 'amc' : 'projects'}'`}>
+                  <td class="font-bold">{item.title}</td>
+                  <td>{item.subtitle}</td>
+                  <td>{item.client_company} ({item.client_name})</td>
+                  <td>{kindLabel}</td>
+                  <td class="tabular-nums">{formatDate(item.due_date)}</td>
+                  <td><StatusBadge label={u.text} tone={u.tone} /></td>
+                  <td class="text-right tabular-nums">{item.cost > 0 ? formatCurrency(item.cost) : '—'}</td>
+                  <td class="text-right">
+                    <a
+                      href={`/clients/${item.client_id}#${item.kind === 'domain' ? 'domains' : item.kind === 'amc' ? 'amc' : 'projects'}`}
+                      class="win-btn win-btn-sm"
+                    >
+                      Open
+                    </a>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</Layout>

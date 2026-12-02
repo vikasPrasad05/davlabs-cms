@@ -1,0 +1,211 @@
+---
+interface ClientOption {
+  id: number;
+  company: string;
+  name: string;
+  pending_dues?: number;
+}
+
+interface Props {
+  name?: string;
+  clients: ClientOption[];
+  required?: boolean;
+  placeholder?: string;
+  emptyLabel?: string;
+  showDues?: boolean;
+  idPrefix?: string;
+}
+
+const {
+  name = 'client_id',
+  clients,
+  required = false,
+  placeholder = 'Type to search or pick a client...',
+  emptyLabel,
+  showDues = false,
+  idPrefix = 'cp',
+} = Astro.props;
+
+const serialized = clients.map((c) => ({
+  id: c.id,
+  company: c.company,
+  name: c.name,
+  dues: c.pending_dues ?? 0,
+}));
+---
+
+<div
+  class="relative client-picker flex-1"
+  data-clients={JSON.stringify(serialized)}
+  data-required={required ? '1' : '0'}
+  data-show-dues={showDues ? '1' : '0'}
+  data-empty-label={emptyLabel ?? ''}
+>
+  <input type="hidden" name={name} class="cp-hidden" value="" />
+  <div class="relative flex items-center">
+    <input
+      type="text"
+      id={`${idPrefix}-input`}
+      autocomplete="off"
+      placeholder={placeholder}
+      required={required}
+      class="cp-input win-input w-full pr-10"
+    />
+    <button
+      type="button"
+      class="cp-clear hidden absolute right-[20px] top-[2px] h-[20px] w-[16px] bg-[#D4D0C8] text-black text-[10px] font-bold leading-none cursor-pointer"
+      title="Clear"
+      aria-label="Clear selection"
+    >
+      x
+    </button>
+    <span class="pointer-events-none absolute right-[2px] top-[2px] h-[20px] w-[16px] win-raised flex items-center justify-center text-[9px]">
+      v
+    </span>
+  </div>
+
+  <div
+    class="cp-menu hidden absolute left-0 right-0 mt-[1px] max-h-48 overflow-y-auto win-sunken p-[2px] z-50"
+  ></div>
+</div>
+
+<script is:inline>
+  (function () {
+    if (window.__clientPickerInit) return;
+    window.__clientPickerInit = true;
+
+    function formatInr(n) {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: 0,
+      }).format(n || 0);
+    }
+
+    function initPicker(root) {
+      if (root.dataset.bound === '1') return;
+      root.dataset.bound = '1';
+
+      const clients = JSON.parse(root.getAttribute('data-clients') || '[]');
+      const isRequired = root.getAttribute('data-required') === '1';
+      const showDues = root.getAttribute('data-show-dues') === '1';
+      const emptyLabel = root.getAttribute('data-empty-label') || '';
+
+      const hidden = root.querySelector('.cp-hidden');
+      const input = root.querySelector('.cp-input');
+      const menu = root.querySelector('.cp-menu');
+      const clearBtn = root.querySelector('.cp-clear');
+
+      function renderList(query) {
+        const q = (query || '').trim().toLowerCase();
+        const filtered = q
+          ? clients.filter(
+              (c) =>
+                c.company.toLowerCase().includes(q) ||
+                c.name.toLowerCase().includes(q)
+            )
+          : clients;
+
+        menu.innerHTML = '';
+
+        if (emptyLabel && !q) {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'w-full text-left px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white cursor-pointer block';
+          opt.textContent = emptyLabel;
+          opt.addEventListener('click', () => {
+            hidden.value = '';
+            input.value = '';
+            clearBtn.classList.add('hidden');
+            menu.classList.add('hidden');
+          });
+          menu.appendChild(opt);
+        }
+
+        if (filtered.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'px-[4px] py-[3px] text-center';
+          empty.textContent = 'No matching client found';
+          menu.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((c) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white flex items-center justify-between gap-2 cursor-pointer';
+
+          const left = document.createElement('span');
+          left.className = 'truncate';
+          left.textContent = `${c.company} (${c.name})`;
+          btn.appendChild(left);
+
+          if (showDues) {
+            const right = document.createElement('span');
+            right.className = 'shrink-0 tabular-nums';
+            right.textContent = c.dues > 0 ? `Due ${formatInr(c.dues)}` : 'Settled';
+            btn.appendChild(right);
+          }
+
+          btn.addEventListener('click', () => {
+            hidden.value = String(c.id);
+            input.value = `${c.company} (${c.name})`;
+            input.setCustomValidity('');
+            clearBtn.classList.remove('hidden');
+            menu.classList.add('hidden');
+          });
+
+          menu.appendChild(btn);
+        });
+      }
+
+      input.addEventListener('focus', () => {
+        renderList(hidden.value ? '' : input.value);
+        menu.classList.remove('hidden');
+      });
+
+      input.addEventListener('input', () => {
+        hidden.value = '';
+        clearBtn.classList.toggle('hidden', !input.value);
+        renderList(input.value);
+        menu.classList.remove('hidden');
+      });
+
+      input.addEventListener('invalid', () => {
+        if (isRequired && !hidden.value) {
+          input.setCustomValidity('Please select a client from the list');
+        }
+      });
+
+      clearBtn.addEventListener('click', () => {
+        hidden.value = '';
+        input.value = '';
+        clearBtn.classList.add('hidden');
+        renderList('');
+        input.focus();
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!root.contains(e.target)) {
+          menu.classList.add('hidden');
+        }
+      });
+
+      const form = root.closest('form');
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          if (isRequired && !hidden.value) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            input.setCustomValidity('Please select a client from the dropdown');
+            input.reportValidity();
+          } else {
+            input.setCustomValidity('');
+          }
+        }, true);
+      }
+    }
+
+    document.querySelectorAll('.client-picker').forEach(initPicker);
+  })();
+</script>

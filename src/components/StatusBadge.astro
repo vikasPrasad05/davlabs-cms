@@ -1,0 +1,15 @@
+---
+interface Props {
+  label: string;
+  tone?: 'green' | 'amber' | 'terracotta' | 'stone' | 'blue';
+}
+
+const { label, tone } = Astro.props;
+const isBold =
+  tone === 'terracotta' ||
+  ['expired', 'overdue', 'high'].includes(label.toLowerCase());
+---
+
+<span class={isBold ? 'font-bold' : ''}>
+  {label}
+</span>
