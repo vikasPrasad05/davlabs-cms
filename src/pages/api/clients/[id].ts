@@ -66,7 +66,9 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         .run();
     } else if (d.status === 'Active') {
       await db
-        .prepare("UPDATE projects SET status = 'In Progress' WHERE client_id = ? AND description = 'Created during client onboarding' AND status IN ('Planning', 'On Hold', 'Completed')")
+        .prepare(
+          "UPDATE projects SET status = 'In Progress', progress = CASE WHEN progress = 0 OR progress = 100 THEN 30 ELSE progress END WHERE client_id = ? AND description = 'Created during client onboarding' AND status IN ('Planning', 'On Hold', 'Completed')"
+        )
         .bind(id)
         .run();
     }

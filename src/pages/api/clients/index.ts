@@ -38,17 +38,36 @@ export const POST: APIRoute = async ({ request }) => {
 
     let projectId: number | null = null;
     if (d.initial_total_cost > 0) {
+      const initProjStatus =
+        d.status === 'Completed'
+          ? 'Completed'
+          : d.status === 'On Hold'
+            ? 'On Hold'
+            : d.status === 'Onboarding'
+              ? 'Planning'
+              : 'In Progress';
+      const initProgress =
+        d.status === 'Completed'
+          ? 100
+          : d.status === 'Active'
+            ? 30
+            : d.status === 'Onboarding'
+              ? 10
+              : 0;
+
       const projRes = await db
         .prepare(
           `
           INSERT INTO projects (client_id, name, description, status, progress, cost, start_date, deadline)
-          VALUES (?, ?, ?, 'In Progress', 0, ?, ?, '')
+          VALUES (?, ?, ?, ?, ?, ?, ?, '')
         `
         )
         .bind(
           clientId,
           d.services_summary ? d.services_summary.split(',')[0].trim() : 'Initial Project / Service',
           'Created during client onboarding',
+          initProjStatus,
+          initProgress,
           d.initial_total_cost,
           today
         )
