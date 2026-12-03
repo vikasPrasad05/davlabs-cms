@@ -13,6 +13,7 @@ export const PATCH: APIRoute = async ({ params, request }) => {
       return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid project data', 400);
     }
     const d = parsed.data;
+    const finalProgress = d.status === 'Completed' ? 100 : d.progress;
     const db = await getDb();
     const res = await db
       .prepare(
@@ -22,11 +23,19 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         WHERE id = ?
       `
       )
-      .bind(d.name, d.description, d.status, d.progress, d.cost, d.start_date, d.deadline, id)
+      .bind(d.name, d.description, d.status, finalProgress, d.cost, d.start_date, d.deadline, id)
       .run();
 
     if (res.meta.changes === 0) return errorResponse('Project not found', 404);
-    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
+
+    if (d.status === 'In Progress' || d.status === 'Review') {
+      await db
+        .prepare("UPDATE clients SET status = 'Active', updated_at = datetime('now') WHERE id = ? AND status IN ('Completed', 'On Hold')")
+        .bind(d.client_id)
+        .run();
+    } else {
+      await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
+    }
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update project', 500);

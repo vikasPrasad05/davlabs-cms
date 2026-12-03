@@ -37,6 +37,40 @@ export const PATCH: APIRoute = async ({ params, request }) => {
       .run();
 
     if (res.meta.changes === 0) return errorResponse('Client not found', 404);
+
+    // Sync connected onboarding project name & project statuses with client updates
+    if (d.services_summary) {
+      const firstService = d.services_summary.split(',')[0].trim();
+      if (firstService) {
+        await db
+          .prepare("UPDATE projects SET name = ? WHERE client_id = ? AND description = 'Created during client onboarding'")
+          .bind(firstService, id)
+          .run();
+      }
+    }
+
+    if (d.status === 'Completed') {
+      await db
+        .prepare("UPDATE projects SET status = 'Completed', progress = 100 WHERE client_id = ?")
+        .bind(id)
+        .run();
+    } else if (d.status === 'On Hold') {
+      await db
+        .prepare("UPDATE projects SET status = 'On Hold' WHERE client_id = ? AND status != 'Completed'")
+        .bind(id)
+        .run();
+    } else if (d.status === 'Onboarding') {
+      await db
+        .prepare("UPDATE projects SET status = 'Planning' WHERE client_id = ? AND description = 'Created during client onboarding'")
+        .bind(id)
+        .run();
+    } else if (d.status === 'Active') {
+      await db
+        .prepare("UPDATE projects SET status = 'In Progress' WHERE client_id = ? AND description = 'Created during client onboarding' AND status IN ('Planning', 'On Hold', 'Completed')")
+        .bind(id)
+        .run();
+    }
+
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update client', 500);
