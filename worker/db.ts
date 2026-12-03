@@ -1,5 +1,4 @@
-import { env } from 'cloudflare:workers';
-import { addDaysIso, daysUntil } from './format';
+import { addDaysIso, daysUntil } from '../src/lib/format';
 import type {
   AmcContract,
   Client,
@@ -10,23 +9,14 @@ import type {
   Reminder,
   RenewalItem,
   ServiceRecord,
-} from './types';
+} from '../src/lib/types';
 
 let seededChecked = false;
 
-export async function getDb(): Promise<D1Database> {
-  const db = (env as { DB: D1Database }).DB;
-  if (!db) {
-    throw new Error('D1 database binding "DB" is not configured.');
-  }
-  if (!seededChecked) {
-    seededChecked = true;
-    await seedIfEmpty(db);
-  }
-  return db;
-}
+export async function ensureSeeded(db: D1Database): Promise<void> {
+  if (seededChecked) return;
+  seededChecked = true;
 
-async function seedIfEmpty(db: D1Database): Promise<void> {
   const row = await db.prepare('SELECT COUNT(*) as cnt FROM clients').first<{ cnt: number }>();
   if ((row?.cnt ?? 0) > 0) return;
 
@@ -345,8 +335,7 @@ function nextAmcCycle(startStr: string, expiryStr: string): { nextStart: string;
   return { nextStart: expiryStr, nextExpiry: addDaysToIso(expiryStr, days) };
 }
 
-export async function processAutoRenewAmcs(dbArg?: D1Database): Promise<void> {
-  const db = dbArg ?? (await getDb());
+export async function processAutoRenewAmcs(db: D1Database): Promise<void> {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
@@ -392,13 +381,11 @@ export async function processAutoRenewAmcs(dbArg?: D1Database): Promise<void> {
   }
 }
 
-export async function listClientsWithStats(filters?: {
-  q?: string;
-  status?: string;
-  amc?: string;
-  duesOnly?: boolean;
-}): Promise<ClientWithStats[]> {
-  const db = await getDb();
+export async function listClientsWithStats(
+  db: D1Database,
+  filters?: { q?: string; status?: string; amc?: string; duesOnly?: boolean }
+): Promise<ClientWithStats[]> {
+  await ensureSeeded(db);
   await processAutoRenewAmcs(db);
 
   type ClientRow = Client & {
@@ -489,17 +476,8 @@ export async function listClientsWithStats(filters?: {
   return results;
 }
 
-export async function getClientProfile(id: number): Promise<{
-  client: ClientWithStats;
-  projects: Project[];
-  services: ServiceRecord[];
-  amcs: AmcContract[];
-  domains: DomainHosting[];
-  payments: Payment[];
-  reminders: Reminder[];
-} | null> {
-  const db = await getDb();
-  const all = await listClientsWithStats();
+export async function getClientProfile(db: D1Database, id: number) {
+  const all = await listClientsWithStats(db);
   const client = all.find((c) => c.id === id);
   if (!client) return null;
 
@@ -534,8 +512,8 @@ export async function getClientProfile(id: number): Promise<{
   };
 }
 
-export async function listAllRenewals(): Promise<RenewalItem[]> {
-  const db = await getDb();
+export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
+  await ensureSeeded(db);
   const items: RenewalItem[] = [];
 
   const [domainsRes, amcsRes, projectsRes] = await Promise.all([
@@ -623,8 +601,8 @@ export async function listAllRenewals(): Promise<RenewalItem[]> {
   return items;
 }
 
-export async function listAllPayments(): Promise<Payment[]> {
-  const db = await getDb();
+export async function listAllPayments(db: D1Database): Promise<Payment[]> {
+  await ensureSeeded(db);
   const { results } = await db
     .prepare(
       `
@@ -641,8 +619,7 @@ export async function listAllPayments(): Promise<Payment[]> {
   return results;
 }
 
-export async function listPendingPayments(): Promise<Payment[]> {
-  const db = await getDb();
+export async function listPendingPayments(db: D1Database): Promise<Payment[]> {
   const { results } = await db
     .prepare(
       `
@@ -658,8 +635,7 @@ export async function listPendingPayments(): Promise<Payment[]> {
   return results;
 }
 
-export async function listDueAmcContracts(): Promise<Array<AmcContract & { client_name: string; client_company: string }>> {
-  const db = await getDb();
+export async function listDueAmcContracts(db: D1Database) {
   const { results } = await db
     .prepare(
       `
@@ -675,8 +651,8 @@ export async function listDueAmcContracts(): Promise<Array<AmcContract & { clien
   return results;
 }
 
-export async function listReminders(includeDone = false): Promise<Reminder[]> {
-  const db = await getDb();
+export async function listReminders(db: D1Database, includeDone = false): Promise<Reminder[]> {
+  await ensureSeeded(db);
   const where = includeDone ? '' : 'WHERE r.is_done = 0';
   const { results } = await db
     .prepare(
@@ -692,12 +668,12 @@ export async function listReminders(includeDone = false): Promise<Reminder[]> {
   return results;
 }
 
-export async function getDashboardSummary() {
+export async function getDashboardSummary(db: D1Database) {
   const [clients, renewals, reminders, payments] = await Promise.all([
-    listClientsWithStats(),
-    listAllRenewals(),
-    listReminders(false),
-    listAllPayments(),
+    listClientsWithStats(db),
+    listAllRenewals(db),
+    listReminders(db, false),
+    listAllPayments(db),
   ]);
 
   const totalClients = clients.length;
@@ -708,9 +684,6 @@ export async function getDashboardSummary() {
   const totalPendingDues = clients.reduce((sum, c) => sum + c.pending_dues, 0);
 
   const urgentRenewals = renewals.filter((r) => r.days_remaining <= 30);
-  const overdueOrTodayCount =
-    urgentRenewals.filter((r) => r.days_remaining <= 0).length +
-    reminders.filter((rem) => daysUntil(rem.due_date) <= 0).length;
 
   return {
     totalClients,
@@ -723,8 +696,8 @@ export async function getDashboardSummary() {
     urgentRenewalsCount: urgentRenewals.length,
     openReminders: reminders.slice(0, 6),
     openRemindersCount: reminders.length,
-    overdueOrTodayCount,
     recentPayments: payments.filter((p) => p.status === 'Received').slice(0, 5),
     clientsWithDues: clients.filter((c) => c.pending_dues > 0).slice(0, 5),
   };
 }
+

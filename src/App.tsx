@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Win2kShell } from './components/Win2kShell';
+import { apiRequest } from './lib/api';
+import type { Reminder, RenewalItem } from './lib/types';
+import { ClientProfilePage } from './pages/ClientProfilePage';
+import { ClientsPage } from './pages/ClientsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { RenewalsPage } from './pages/RenewalsPage';
+
+interface AlertsState {
+  urgentRenewals: RenewalItem[];
+  urgentRenewalsCount: number;
+  openReminders: Reminder[];
+  openRemindersCount: number;
+}
+
+export function App() {
+  const location = useLocation();
+  const [statusText, setStatusText] = useState('Ready');
+  const [statusError, setStatusError] = useState(false);
+  const [alerts, setAlerts] = useState<AlertsState | undefined>(undefined);
+  const [profileTitle, setProfileTitle] = useState('Client Profile');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  function setStatus(msg: string, isErr = false) {
+    setStatusText((isErr ? 'Error: ' : '') + msg);
+    setStatusError(isErr);
+  }
+
+  useEffect(() => {
+    apiRequest<{ summary: AlertsState }>('/api/dashboard')
+      .then((d) => setAlerts(d.summary))
+      .catch(() => {});
+  }, [refreshKey]);
+
+  const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' =
+    location.pathname.startsWith('/clients')
+      ? 'clients'
+      : location.pathname.startsWith('/renewals')
+        ? 'renewals'
+        : location.pathname.startsWith('/payments')
+          ? 'payments'
+          : 'dashboard';
+
+  const pageTitle =
+    activeNav === 'dashboard'
+      ? 'Overview'
+      : activeNav === 'renewals'
+        ? 'Renewals & Deadlines'
+        : activeNav === 'payments'
+          ? 'Payments & Outstanding'
+          : /^\/clients\/\d+/.test(location.pathname)
+            ? profileTitle
+            : 'Clients';
+
+  return (
+    <Win2kShell
+      title={pageTitle}
+      activeNav={activeNav}
+      statusText={statusText}
+      statusError={statusError}
+      alerts={alerts}
+      onRefresh={() => setRefreshKey((k) => k + 1)}
+    >
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <DashboardPage
+              onStatus={setStatus}
+              onAlerts={setAlerts}
+              refreshKey={refreshKey}
+            />
+          }
+        />
+        <Route
+          path="/clients"
+          element={<ClientsPage onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/clients/:id"
+          element={
+            <ClientProfilePage
+              onStatus={setStatus}
+              onTitleChange={setProfileTitle}
+              refreshKey={refreshKey}
+            />
+          }
+        />
+        <Route
+          path="/renewals"
+          element={<RenewalsPage onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/payments"
+          element={<PaymentsPage onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Win2kShell>
+  );
+}
+
