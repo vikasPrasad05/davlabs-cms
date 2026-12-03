@@ -21,7 +21,8 @@
     },
     "files": [
       "main.cjs",
-      "package.json"
+      "package.json",
+      "bundle/**/*"
     ],
     "win": {
       "target": [

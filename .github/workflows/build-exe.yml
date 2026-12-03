@@ -22,6 +22,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install root dependencies and build desktop bundle
+        run: |
+          npm ci
+          npm run build:desktop
+
       - name: Install desktop dependencies
         working-directory: electron
         run: npm install

@@ -14,6 +14,7 @@ import type {
 let seededChecked = false;
 
 export async function ensureSeeded(db: D1Database): Promise<void> {
+  if ((db as unknown as { __skipSeed?: boolean }).__skipSeed) return;
   if (seededChecked) return;
   seededChecked = true;
 

@@ -25,11 +25,15 @@ import {
 type Bindings = {
   DB: D1Database;
   ASSETS: Fetcher;
+  SKIP_SEED?: string;
 };
 
 const app = new Hono<{ Bindings: Bindings }>();
 
 app.use('/api/*', async (c, next) => {
+  if (c.env.SKIP_SEED === '1') {
+    (c.env.DB as unknown as { __skipSeed?: boolean }).__skipSeed = true;
+  }
   await next();
   c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
   c.header('X-Content-Type-Options', 'nosniff');
@@ -67,7 +71,7 @@ app.post('/api/clients', async (c) => {
 
   const d = parsed.data;
   const db = c.env.DB;
-  await ensureSeeded(db);
+  if (c.env.SKIP_SEED !== '1') await ensureSeeded(db);
   const res = await db
     .prepare(
       'INSERT INTO clients (name, company, email, phone, whatsapp, address, status, services_summary, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'

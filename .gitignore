@@ -5,4 +5,7 @@ dist/
 data/
 .env
 .DS_Store
+electron/bundle/
+electron/dist-win/
+electron/node_modules/
 
