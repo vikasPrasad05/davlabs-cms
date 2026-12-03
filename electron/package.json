@@ -1,0 +1,47 @@
+{
+  "name": "davlabs-cms-desktop",
+  "version": "1.0.0",
+  "description": "DAVLABS SOLUTIONS Client Management Suite Desktop App",
+  "main": "main.cjs",
+  "author": "DAVLABS SOLUTIONS",
+  "license": "ISC",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.davlabs.cms",
+    "productName": "DAVLABS CMS",
+    "directories": {
+      "output": "dist-win"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "DAVLABS-CMS-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "DAVLABS-CMS-Setup.exe",
+      "oneClick": true,
+      "perMachine": false
+    }
+  }
+}
