@@ -2,7 +2,7 @@
 import Layout from '../../layouts/Layout.astro';
 import StatusBadge from '../../components/StatusBadge.astro';
 import { listClientsWithStats } from '../../lib/db';
-import { daysUntil, formatCurrency, formatDate, urgencyLabel } from '../../lib/format';
+import { formatCurrency } from '../../lib/format';
 
 const q = Astro.url.searchParams.get('q') ?? '';
 const status = Astro.url.searchParams.get('status') ?? 'All';
@@ -151,21 +151,17 @@ const isActiveView = !duesOnly && status === 'Active';
             <th>Email</th>
             <th>Services</th>
             <th>Status</th>
-            <th>AMC</th>
-            <th>Next Renewal</th>
-            {!isActiveView && <th class="text-right">Pending Dues</th>}
+            {duesOnly && <th class="text-right">Pending Dues</th>}
             <th class="text-right">Actions</th>
           </tr>
         </thead>
         <tbody>
           {clients.length === 0 ? (
             <tr>
-              <td colspan={isActiveView ? 9 : 10}>No clients match your filters.</td>
+              <td colspan={duesOnly ? 8 : 7}>No clients match your filters.</td>
             </tr>
           ) : (
             clients.map((c) => {
-              const renewalDays = c.next_renewal_date ? daysUntil(c.next_renewal_date) : null;
-              const renewalUrgency = renewalDays !== null ? urgencyLabel(renewalDays) : null;
               return (
                 <tr class="cursor-pointer client-row" data-href={`/clients/${c.id}`}>
                   <td class="font-bold">
@@ -176,17 +172,7 @@ const isActiveView = !duesOnly && status === 'Active';
                   <td>{c.email || '—'}</td>
                   <td>{c.services_summary || '—'}</td>
                   <td><StatusBadge label={c.status} /></td>
-                  <td><StatusBadge label={c.amc_status} /></td>
-                  <td class="whitespace-nowrap">
-                    {c.next_renewal_date && renewalUrgency ? (
-                      <span class="tabular-nums">
-                        {formatDate(c.next_renewal_date)} ({renewalUrgency.text})
-                      </span>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  {!isActiveView && (
+                  {duesOnly && (
                     <td class="text-right tabular-nums whitespace-nowrap font-bold">
                       {c.pending_dues > 0 ? formatCurrency(c.pending_dues) : 'Settled'}
                     </td>
