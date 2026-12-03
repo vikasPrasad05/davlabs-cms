@@ -327,12 +327,14 @@ const today = todayIso();
                     <td class="text-right tabular-nums font-bold">
                       {isPending ? formatCurrency(pay.amount) : `+${formatCurrency(pay.amount)}`}
                     </td>
-                    <td class="text-right whitespace-nowrap space-x-[2px]">
-                      {isPending && (
-                        <button type="button" class="profile-mark-paid-btn win-btn win-btn-sm" data-id={pay.id}>Mark Paid</button>
-                      )}
-                      <button type="button" class="edit-payment-btn win-btn win-btn-sm" data-item={JSON.stringify(pay)}>Edit</button>
-                      <button type="button" class="delete-item-btn win-btn win-btn-sm" data-url={`/api/payments/${pay.id}`} data-label={`payment of ${formatCurrency(pay.amount)}`}>Delete</button>
+                    <td class="text-right whitespace-nowrap" style="padding: 4px 8px;">
+                      <div class="inline-flex items-center justify-end gap-[6px]">
+                        {isPending && (
+                          <button type="button" class="profile-mark-paid-btn win-btn win-btn-sm" data-id={pay.id}>Mark Paid</button>
+                        )}
+                        <button type="button" class="edit-payment-btn win-btn win-btn-sm" data-item={JSON.stringify(pay)}>Edit</button>
+                        <button type="button" class="delete-item-btn win-btn win-btn-sm" data-url={`/api/payments/${pay.id}`} data-label={`payment of ${formatCurrency(pay.amount)}`}>Delete</button>
+                      </div>
                     </td>
                   </tr>
                 );

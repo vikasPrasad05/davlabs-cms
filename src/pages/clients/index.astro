@@ -152,7 +152,7 @@ const isActiveView = !duesOnly && status === 'Active';
             <th>Services</th>
             <th>Status</th>
             {duesOnly && <th class="text-right">Pending Dues</th>}
-            <th class="text-right">Actions</th>
+            <th class="text-right w-[1%]" style="padding: 2px 8px;">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -177,23 +177,25 @@ const isActiveView = !duesOnly && status === 'Active';
                       {c.pending_dues > 0 ? formatCurrency(c.pending_dues) : 'Settled'}
                     </td>
                   )}
-                  <td class="text-right whitespace-nowrap space-x-[2px]">
-                    <a href={`/clients/${c.id}`} class="win-btn win-btn-sm">Open</a>
-                    <button
-                      type="button"
-                      class="edit-client-btn win-btn win-btn-sm"
-                      data-client={JSON.stringify(c)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="delete-client-btn win-btn win-btn-sm"
-                      data-id={c.id}
-                      data-company={c.company}
-                    >
-                      Delete
-                    </button>
+                  <td class="text-right whitespace-nowrap" style="padding: 4px 8px;">
+                    <div class="inline-flex items-center justify-end gap-[6px]">
+                      <a href={`/clients/${c.id}`} class="win-btn win-btn-sm">Open</a>
+                      <button
+                        type="button"
+                        class="edit-client-btn win-btn win-btn-sm"
+                        data-client={JSON.stringify(c)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        class="delete-client-btn win-btn win-btn-sm"
+                        data-id={c.id}
+                        data-company={c.company}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
