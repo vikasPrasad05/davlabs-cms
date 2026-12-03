@@ -5,8 +5,8 @@ import ClientPicker from '../components/ClientPicker.astro';
 import { getDashboardSummary, listClientsWithStats } from '../lib/db';
 import { formatCurrency, formatDate, todayIso, urgencyLabel } from '../lib/format';
 
-const summary = getDashboardSummary();
-const allClients = listClientsWithStats();
+const summary = await getDashboardSummary();
+const allClients = await listClientsWithStats();
 const today = todayIso();
 ---
 

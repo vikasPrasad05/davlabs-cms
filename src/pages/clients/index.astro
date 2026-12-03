@@ -10,12 +10,12 @@ const amc = Astro.url.searchParams.get('amc') ?? 'All';
 const duesOnly = Astro.url.searchParams.get('dues') === '1';
 const openNew = Astro.url.searchParams.get('new') === '1';
 
-const allClientsBase = listClientsWithStats();
+const allClientsBase = await listClientsWithStats();
 const allCount = allClientsBase.length;
 const activeCount = allClientsBase.filter((c) => c.status === 'Active').length;
 const duesCount = allClientsBase.filter((c) => c.pending_dues > 0).length;
 
-const clients = listClientsWithStats({ q, status, amc, duesOnly });
+const clients = await listClientsWithStats({ q, status, amc, duesOnly });
 
 const pageTitle = duesOnly
   ? 'Pending Dues'

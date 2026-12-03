@@ -9,7 +9,7 @@ if (!Number.isInteger(id) || id <= 0) {
   return Astro.redirect('/clients');
 }
 
-const profile = getClientProfile(id);
+const profile = await getClientProfile(id);
 if (!profile) {
   return Astro.redirect('/clients');
 }

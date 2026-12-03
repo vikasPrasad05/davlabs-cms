@@ -1,6 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
-import fs from 'node:fs';
-import path from 'node:path';
+import { env } from 'cloudflare:workers';
 import { addDaysIso, daysUntil } from './format';
 import type {
   AmcContract,
@@ -14,140 +12,305 @@ import type {
   ServiceRecord,
 } from './types';
 
-let dbInstance: DatabaseSync | null = null;
+let seededChecked = false;
 
-function getDbPath(): string {
-  const dataDir = path.resolve(process.cwd(), 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+export async function getDb(): Promise<D1Database> {
+  const db = (env as { DB: D1Database }).DB;
+  if (!db) {
+    throw new Error('D1 database binding "DB" is not configured.');
   }
-  return path.join(dataDir, 'davlabs.db');
+  if (!seededChecked) {
+    seededChecked = true;
+    await seedIfEmpty(db);
+  }
+  return db;
 }
 
-export function getDb(): DatabaseSync {
-  if (dbInstance) return dbInstance;
+async function seedIfEmpty(db: D1Database): Promise<void> {
+  const row = await db.prepare('SELECT COUNT(*) as cnt FROM clients').first<{ cnt: number }>();
+  if ((row?.cnt ?? 0) > 0) return;
 
-  const db = new DatabaseSync(getDbPath());
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS clients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      company TEXT NOT NULL,
-      email TEXT NOT NULL DEFAULT '',
-      phone TEXT NOT NULL DEFAULT '',
-      whatsapp TEXT NOT NULL DEFAULT '',
-      address TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'Active',
-      services_summary TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS projects (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'In Progress',
-      progress INTEGER NOT NULL DEFAULT 0,
-      cost REAL NOT NULL DEFAULT 0,
-      start_date TEXT NOT NULL DEFAULT '',
-      deadline TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS service_history (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      service_name TEXT NOT NULL,
-      category TEXT NOT NULL DEFAULT 'Development',
-      service_date TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'Completed',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS amc_contracts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      plan_name TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'Active',
-      start_date TEXT NOT NULL DEFAULT '',
-      expiry_date TEXT NOT NULL DEFAULT '',
-      annual_fee REAL NOT NULL DEFAULT 0,
-      covered_services TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS domains_hosting (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      type TEXT NOT NULL DEFAULT 'Domain',
-      domain_name TEXT NOT NULL,
-      provider TEXT NOT NULL DEFAULT '',
-      plan_details TEXT NOT NULL DEFAULT '',
-      expiry_date TEXT NOT NULL,
-      renewal_cost REAL NOT NULL DEFAULT 0,
-      auto_renew INTEGER NOT NULL DEFAULT 0,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS payments (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
-      amount REAL NOT NULL,
-      payment_date TEXT NOT NULL DEFAULT '',
-      due_date TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'Received',
-      is_standalone_due INTEGER NOT NULL DEFAULT 0,
-      method TEXT NOT NULL DEFAULT 'Bank Transfer',
-      reference TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS reminders (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      due_date TEXT NOT NULL,
-      priority TEXT NOT NULL DEFAULT 'Normal',
-      is_done INTEGER NOT NULL DEFAULT 0,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+  const insertClient = db.prepare(`
+    INSERT INTO clients (name, company, email, phone, whatsapp, address, status, services_summary, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  // Safe migrations for existing databases
-  const payCols = db.prepare('PRAGMA table_info(payments)').all() as Array<{ name: string }>;
-  const colNames = new Set(payCols.map((c) => c.name));
-  if (!colNames.has('status')) {
-    db.exec("ALTER TABLE payments ADD COLUMN status TEXT NOT NULL DEFAULT 'Received';");
-  }
-  if (!colNames.has('due_date')) {
-    db.exec("ALTER TABLE payments ADD COLUMN due_date TEXT NOT NULL DEFAULT '';");
-  }
-  if (!colNames.has('is_standalone_due')) {
-    db.exec('ALTER TABLE payments ADD COLUMN is_standalone_due INTEGER NOT NULL DEFAULT 0;');
-  }
+  const c1 = Number(
+    (
+      await insertClient
+        .bind(
+          'Rohan Mehta',
+          'Mehta Organic Foods',
+          'rohan@mehtaorganics.in',
+          '+91 98201 44120',
+          '+91 98201 44120',
+          'Andheri West, Mumbai',
+          'Active',
+          'E-Commerce Website, SEO, AMC',
+          'Prefers WhatsApp updates before 6 PM. Expanding to B2B wholesale portal next quarter.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
 
-  seedIfEmpty(db);
-  dbInstance = db;
-  processAutoRenewAmcs(db);
-  return db;
+  const c2 = Number(
+    (
+      await insertClient
+        .bind(
+          'Ananya Sharma',
+          'Verdant Architecture Studio',
+          'ananya@verdantstudio.co',
+          '+91 99102 77310',
+          '+91 99102 77310',
+          'Hauz Khas, New Delhi',
+          'Active',
+          'Portfolio Website, Hosting, Maintenance',
+          'Very particular about minimalist typography and fast image loading.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const c3 = Number(
+    (
+      await insertClient
+        .bind(
+          'Vikram Kulkarni',
+          'Kulkarni Precision Tools',
+          'accounts@kulkarnitools.com',
+          '+91 97654 22190',
+          '+91 97654 22190',
+          'Bhosari MIDC, Pune',
+          'Onboarding',
+          'B2B Catalog Site, Domain & Email',
+          'Waiting on final product PDF catalog from their sales team.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const c4 = Number(
+    (
+      await insertClient
+        .bind(
+          'Priya Nair',
+          'Nila Wellness & Ayurveda',
+          'priya@nilawellness.in',
+          '+91 94471 55802',
+          '+91 94471 55802',
+          'Panampilly Nagar, Kochi',
+          'Active',
+          'Booking Website, AMC, Domain',
+          'Needs seasonal banner updates every 2 months under AMC.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const c5 = Number(
+    (
+      await insertClient
+        .bind(
+          'Arjun Patel',
+          'Solis Solar Systems',
+          'arjun@solissolar.in',
+          '+91 98980 31450',
+          '+91 98980 31450',
+          'SG Highway, Ahmedabad',
+          'On Hold',
+          'Lead Gen Landing Page, CRM Setup',
+          'Paused briefly while they finalize regional dealership pricing.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const c6 = Number(
+    (
+      await insertClient
+        .bind(
+          'Deepak Verma',
+          'Verma Dental Care',
+          'dr.verma@vermadental.in',
+          '+91 98114 90234',
+          '+91 98114 90234',
+          'Indiranagar, Bengaluru',
+          'Completed',
+          'Clinic Website, Local SEO',
+          'Initial build delivered smoothly. Follow up for annual AMC.'
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const insertProject = db.prepare(`
+    INSERT INTO projects (client_id, name, description, status, progress, cost, start_date, deadline)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const p1 = Number(
+    (
+      await insertProject
+        .bind(
+          c1,
+          'Online Storefront & Checkout',
+          'Full e-commerce build with Razorpay integration and inventory sync.',
+          'In Progress',
+          75,
+          85000,
+          addDaysIso(-45),
+          addDaysIso(12)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const p2 = Number(
+    (
+      await insertProject
+        .bind(
+          c2,
+          'Architectural Portfolio v2',
+          'Custom gallery layout with project case studies and inquiry form.',
+          'Completed',
+          100,
+          55000,
+          addDaysIso(-90),
+          addDaysIso(-15)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const p3 = Number(
+    (
+      await insertProject
+        .bind(
+          c3,
+          'Industrial Product Catalog',
+          'Searchable spec-sheet website for 120+ CNC components.',
+          'In Progress',
+          35,
+          65000,
+          addDaysIso(-14),
+          addDaysIso(28)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const p4 = Number(
+    (
+      await insertProject
+        .bind(
+          c4,
+          'Therapy Booking Portal',
+          'Appointment scheduler with WhatsApp confirmation alerts.',
+          'Review',
+          90,
+          48000,
+          addDaysIso(-40),
+          addDaysIso(5)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const p5 = Number(
+    (
+      await insertProject
+        .bind(
+          c5,
+          'Solar ROI Calculator & Landing Page',
+          'Lead capture funnel with rooftop savings estimator.',
+          'On Hold',
+          45,
+          35000,
+          addDaysIso(-30),
+          addDaysIso(40)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const p6 = Number(
+    (
+      await insertProject
+        .bind(
+          c6,
+          'Dental Clinic Website & GMB Setup',
+          'Responsive 6-page clinic site with Google Maps optimization.',
+          'Completed',
+          100,
+          30000,
+          addDaysIso(-120),
+          addDaysIso(-60)
+        )
+        .run()
+    ).meta.last_row_id
+  );
+
+  const insertService = db.prepare(`
+    INSERT INTO service_history (client_id, service_name, category, service_date, status, notes)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const insertAmc = db.prepare(`
+    INSERT INTO amc_contracts (client_id, plan_name, status, start_date, expiry_date, annual_fee, covered_services, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertDomain = db.prepare(`
+    INSERT INTO domains_hosting (client_id, type, domain_name, provider, plan_details, expiry_date, renewal_cost, auto_renew, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertPayment = db.prepare(`
+    INSERT INTO payments (client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+    VALUES (?, ?, ?, ?, '', 'Received', 0, ?, ?, ?)
+  `);
+  const insertReminder = db.prepare(`
+    INSERT INTO reminders (client_id, title, due_date, priority, is_done, notes)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  await db.batch([
+    insertService.bind(c1, 'Initial Storefront Architecture & UI', 'Design', addDaysIso(-40), 'Completed', 'Approved in first review.'),
+    insertService.bind(c1, 'Payment Gateway & GST Invoice Setup', 'Development', addDaysIso(-15), 'Completed', 'Tested live with Rs.10 transaction.'),
+    insertService.bind(c1, 'On-Page SEO & Product Schema', 'SEO & Marketing', addDaysIso(2), 'Scheduled', 'Scheduled right after final catalog upload.'),
+    insertService.bind(c2, 'Portfolio Launch & Speed Optimization', 'Development', addDaysIso(-15), 'Completed', 'Achieved 98 Lighthouse score.'),
+    insertService.bind(c2, 'Quarterly Image Compression & Backup', 'Maintenance', addDaysIso(-2), 'Completed', 'All 14 project galleries backed up.'),
+    insertService.bind(c3, 'Domain & Google Workspace Setup', 'Hosting & Domain', addDaysIso(-10), 'Completed', 'Configured 5 company email accounts.'),
+    insertService.bind(c4, 'Booking Calendar Integration', 'Development', addDaysIso(-8), 'Completed', 'Synced with clinic reception calendar.'),
+    insertService.bind(c6, 'Local SEO & Clinic Launch', 'SEO & Marketing', addDaysIso(-60), 'Completed', 'Ranking top 3 for local keywords.'),
+
+    insertAmc.bind(c1, 'Care Plus Annual AMC', 'Active', addDaysIso(-340), addDaysIso(25), 18000, 'Weekly Cloud Backups\nSecurity & Plugin Updates\nUp to 4 Content Edits / Month\n24/7 Uptime Monitoring', 'Renewal reminder to be sent 2 weeks prior.'),
+    insertAmc.bind(c2, 'Essential Maintenance AMC', 'Active', addDaysIso(-180), addDaysIso(185), 12000, 'Monthly Offsite Backups\nSSL & Security Checks\n2 Gallery Updates / Month', ''),
+    insertAmc.bind(c4, 'Standard Wellness AMC', 'Expired', addDaysIso(-370), addDaysIso(-5), 14000, 'Monthly Backups\nSeasonal Banner Updates\nBooking Form Monitoring', 'Client requested renewal invoice this week.'),
+
+    insertDomain.bind(c1, 'Domain', 'mehtaorganics.in', 'GoDaddy', '.in Domain Registration', addDaysIso(6), 1200, 0, 'Manual renewal required.'),
+    insertDomain.bind(c1, 'Hosting', 'mehtaorganics.in', 'Hostinger', 'Cloud Startup Plan', addDaysIso(95), 8500, 1, 'Auto-renew enabled on DAVLABS card.'),
+    insertDomain.bind(c2, 'Domain & Hosting', 'verdantstudio.co', 'Cloudflare / Vercel', 'Pro Hosting + .co Domain', addDaysIso(22), 5400, 0, 'Send renewal quote to Ananya.'),
+    insertDomain.bind(c3, 'Domain', 'kulkarnitools.com', 'Namecheap', '.com Domain + Privacy', addDaysIso(350), 1450, 1, ''),
+    insertDomain.bind(c4, 'Hosting', 'nilawellness.in', 'DigitalOcean', 'Managed Droplet 2GB', addDaysIso(14), 6800, 0, 'Due in 2 weeks.'),
+    insertDomain.bind(c6, 'Domain', 'vermadental.in', 'GoDaddy', '.in Domain', addDaysIso(240), 1100, 0, ''),
+
+    insertPayment.bind(c1, p1, 45000, addDaysIso(-42), 'Bank Transfer', 'NEFT-882104', '50% advance for storefront'),
+    insertPayment.bind(c1, p1, 20000, addDaysIso(-12), 'UPI', 'UPI-441902', 'Milestone 2 payment'),
+    insertPayment.bind(c2, p2, 55000, addDaysIso(-14), 'Bank Transfer', 'IMPS-330192', 'Full project settlement'),
+    insertPayment.bind(c3, p3, 25000, addDaysIso(-14), 'Bank Transfer', 'NEFT-771209', 'Onboarding advance'),
+    insertPayment.bind(c4, p4, 30000, addDaysIso(-38), 'UPI', 'UPI-910234', 'Initial booking portal advance'),
+    insertPayment.bind(c5, p5, 15000, addDaysIso(-28), 'Cheque', 'CHQ-00419', 'Initial deposit'),
+    insertPayment.bind(c6, p6, 30000, addDaysIso(-58), 'UPI', 'UPI-552190', 'Final payment received'),
+
+    insertReminder.bind(c1, 'Renew mehtaorganics.in domain before expiry', addDaysIso(4), 'High', 0, 'Confirm with Rohan if he wants 2-year renewal.'),
+    insertReminder.bind(c4, 'Send AMC renewal invoice to Nila Wellness', addDaysIso(1), 'High', 0, 'AMC expired 5 days ago; send renewal quote.'),
+    insertReminder.bind(c4, 'Final review call for Therapy Booking Portal', addDaysIso(3), 'Normal', 0, 'Walk reception staff through dashboard.'),
+    insertReminder.bind(c3, 'Follow up for CNC product catalog PDF', addDaysIso(2), 'Normal', 0, 'Call Vikram if not received by noon.'),
+    insertReminder.bind(c6, 'Pitch Annual Maintenance Plan (AMC) to Dr. Verma', addDaysIso(10), 'Normal', 0, ''),
+  ]);
 }
 
 function addMonthsIso(dateStr: string, months: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const target = new Date(y, m - 1 + months, d);
-  // Clamp month overflow (e.g. Jan 31 + 1 mo -> Feb 28)
   if (target.getMonth() !== ((m - 1 + months) % 12 + 12) % 12) {
     target.setDate(0);
   }
@@ -182,13 +345,15 @@ function nextAmcCycle(startStr: string, expiryStr: string): { nextStart: string;
   return { nextStart: expiryStr, nextExpiry: addDaysToIso(expiryStr, days) };
 }
 
-export function processAutoRenewAmcs(db: DatabaseSync = getDb()): void {
+export async function processAutoRenewAmcs(dbArg?: D1Database): Promise<void> {
+  const db = dbArg ?? (await getDb());
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  const activeAmcs = db
+  const { results: activeAmcs } = await db
     .prepare("SELECT * FROM amc_contracts WHERE status = 'Active' AND expiry_date != '' AND expiry_date <= ?")
-    .all(today) as unknown as AmcContract[];
+    .bind(today)
+    .all<AmcContract>();
 
   const checkExisting = db.prepare('SELECT id FROM payments WHERE reference = ? LIMIT 1');
   const insertDue = db.prepare(`
@@ -205,305 +370,49 @@ export function processAutoRenewAmcs(db: DatabaseSync = getDb()): void {
     while (curExpiry && curExpiry <= today && guard < 36) {
       guard += 1;
       const refKey = `AMC-${amc.id}-${curExpiry}`;
-      if (amc.annual_fee > 0 && !checkExisting.get(refKey)) {
+      const existing = await checkExisting.bind(refKey).first();
+      if (amc.annual_fee > 0 && !existing) {
         const periodLabel = curStart ? `${curStart} to ${curExpiry}` : `ended ${curExpiry}`;
-        insertDue.run(
-          amc.client_id,
-          amc.annual_fee,
-          curExpiry,
-          refKey,
-          `AMC Cycle: ${amc.plan_name} (${periodLabel})`
-        );
+        await insertDue
+          .bind(
+            amc.client_id,
+            amc.annual_fee,
+            curExpiry,
+            refKey,
+            `AMC Cycle: ${amc.plan_name} (${periodLabel})`
+          )
+          .run();
       }
       const next = nextAmcCycle(curStart, curExpiry);
       curStart = next.nextStart;
       curExpiry = next.nextExpiry;
     }
 
-    updateAmc.run(curStart, curExpiry, amc.id);
+    await updateAmc.bind(curStart, curExpiry, amc.id).run();
   }
 }
 
-function seedIfEmpty(db: DatabaseSync): void {
-  const row = db.prepare('SELECT COUNT(*) as cnt FROM clients').get() as { cnt: number };
-  if (row.cnt > 0) return;
-
-  const insertClient = db.prepare(`
-    INSERT INTO clients (name, company, email, phone, whatsapp, address, status, services_summary, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const c1 = Number(
-    insertClient.run(
-      'Rohan Mehta',
-      'Mehta Organic Foods',
-      'rohan@mehtaorganics.in',
-      '+91 98201 44120',
-      '+91 98201 44120',
-      'Andheri West, Mumbai',
-      'Active',
-      'E-Commerce Website, SEO, AMC',
-      'Prefers WhatsApp updates before 6 PM. Expanding to B2B wholesale portal next quarter.'
-    ).lastInsertRowid
-  );
-
-  const c2 = Number(
-    insertClient.run(
-      'Ananya Sharma',
-      'Verdant Architecture Studio',
-      'ananya@verdantstudio.co',
-      '+91 99102 77310',
-      '+91 99102 77310',
-      'Hauz Khas, New Delhi',
-      'Active',
-      'Portfolio Website, Hosting, Maintenance',
-      'Very particular about minimalist typography and fast image loading.'
-    ).lastInsertRowid
-  );
-
-  const c3 = Number(
-    insertClient.run(
-      'Vikram Kulkarni',
-      'Kulkarni Precision Tools',
-      'accounts@kulkarnitools.com',
-      '+91 97654 22190',
-      '+91 97654 22190',
-      'Bhosari MIDC, Pune',
-      'Onboarding',
-      'B2B Catalog Site, Domain & Email',
-      'Waiting on final product PDF catalog from their sales team.'
-    ).lastInsertRowid
-  );
-
-  const c4 = Number(
-    insertClient.run(
-      'Priya Nair',
-      'Nila Wellness & Ayurveda',
-      'priya@nilawellness.in',
-      '+91 94471 55802',
-      '+91 94471 55802',
-      'Panampilly Nagar, Kochi',
-      'Active',
-      'Booking Website, AMC, Domain',
-      'Needs seasonal banner updates every 2 months under AMC.'
-    ).lastInsertRowid
-  );
-
-  const c5 = Number(
-    insertClient.run(
-      'Arjun Patel',
-      'Solis Solar Systems',
-      'arjun@solissolar.in',
-      '+91 98980 31450',
-      '+91 98980 31450',
-      'SG Highway, Ahmedabad',
-      'On Hold',
-      'Lead Gen Landing Page, CRM Setup',
-      'Paused briefly while they finalize regional dealership pricing.'
-    ).lastInsertRowid
-  );
-
-  const c6 = Number(
-    insertClient.run(
-      'Deepak Verma',
-      'Verma Dental Care',
-      'dr.verma@vermadental.in',
-      '+91 98114 90234',
-      '+91 98114 90234',
-      'Indiranagar, Bengaluru',
-      'Completed',
-      'Clinic Website, Local SEO',
-      'Initial build delivered smoothly. Follow up for annual AMC.'
-    ).lastInsertRowid
-  );
-
-  // Projects
-  const insertProject = db.prepare(`
-    INSERT INTO projects (client_id, name, description, status, progress, cost, start_date, deadline)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const p1 = Number(
-    insertProject.run(
-      c1,
-      'Online Storefront & Checkout',
-      'Full e-commerce build with Razorpay integration and inventory sync.',
-      'In Progress',
-      75,
-      85000,
-      addDaysIso(-45),
-      addDaysIso(12)
-    ).lastInsertRowid
-  );
-
-  const p2 = Number(
-    insertProject.run(
-      c2,
-      'Architectural Portfolio v2',
-      'Custom gallery layout with project case studies and inquiry form.',
-      'Completed',
-      100,
-      55000,
-      addDaysIso(-90),
-      addDaysIso(-15)
-    ).lastInsertRowid
-  );
-
-  const p3 = Number(
-    insertProject.run(
-      c3,
-      'Industrial Product Catalog',
-      'Searchable spec-sheet website for 120+ CNC components.',
-      'In Progress',
-      35,
-      65000,
-      addDaysIso(-14),
-      addDaysIso(28)
-    ).lastInsertRowid
-  );
-
-  const p4 = Number(
-    insertProject.run(
-      c4,
-      'Therapy Booking Portal',
-      'Appointment scheduler with WhatsApp confirmation alerts.',
-      'Review',
-      90,
-      48000,
-      addDaysIso(-40),
-      addDaysIso(5)
-    ).lastInsertRowid
-  );
-
-  const p5 = Number(
-    insertProject.run(
-      c5,
-      'Solar ROI Calculator & Landing Page',
-      'Lead capture funnel with rooftop savings estimator.',
-      'On Hold',
-      45,
-      35000,
-      addDaysIso(-30),
-      addDaysIso(40)
-    ).lastInsertRowid
-  );
-
-  const p6 = Number(
-    insertProject.run(
-      c6,
-      'Dental Clinic Website & GMB Setup',
-      'Responsive 6-page clinic site with Google Maps optimization.',
-      'Completed',
-      100,
-      30000,
-      addDaysIso(-120),
-      addDaysIso(-60)
-    ).lastInsertRowid
-  );
-
-  // Service History
-  const insertService = db.prepare(`
-    INSERT INTO service_history (client_id, service_name, category, service_date, status, notes)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-
-  insertService.run(c1, 'Initial Storefront Architecture & UI', 'Design', addDaysIso(-40), 'Completed', 'Approved in first review.');
-  insertService.run(c1, 'Payment Gateway & GST Invoice Setup', 'Development', addDaysIso(-15), 'Completed', 'Tested live with ₹10 transaction.');
-  insertService.run(c1, 'On-Page SEO & Product Schema', 'SEO & Marketing', addDaysIso(2), 'Scheduled', 'Scheduled right after final catalog upload.');
-  insertService.run(c2, 'Portfolio Launch & Speed Optimization', 'Development', addDaysIso(-15), 'Completed', 'Achieved 98 Lighthouse score.');
-  insertService.run(c2, 'Quarterly Image Compression & Backup', 'Maintenance', addDaysIso(-2), 'Completed', 'All 14 project galleries backed up.');
-  insertService.run(c3, 'Domain & Google Workspace Setup', 'Hosting & Domain', addDaysIso(-10), 'Completed', 'Configured 5 company email accounts.');
-  insertService.run(c4, 'Booking Calendar Integration', 'Development', addDaysIso(-8), 'Completed', 'Synced with clinic reception calendar.');
-  insertService.run(c6, 'Local SEO & Clinic Launch', 'SEO & Marketing', addDaysIso(-60), 'Completed', 'Ranking top 3 for local keywords.');
-
-  // AMC Contracts
-  const insertAmc = db.prepare(`
-    INSERT INTO amc_contracts (client_id, plan_name, status, start_date, expiry_date, annual_fee, covered_services, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertAmc.run(
-    c1,
-    'Care Plus Annual AMC',
-    'Active',
-    addDaysIso(-340),
-    addDaysIso(25),
-    18000,
-    'Weekly Cloud Backups\nSecurity & Plugin Updates\nUp to 4 Content Edits / Month\n24/7 Uptime Monitoring',
-    'Renewal reminder to be sent 2 weeks prior.'
-  );
-  insertAmc.run(
-    c2,
-    'Essential Maintenance AMC',
-    'Active',
-    addDaysIso(-180),
-    addDaysIso(185),
-    12000,
-    'Monthly Offsite Backups\nSSL & Security Checks\n2 Gallery Updates / Month',
-    ''
-  );
-  insertAmc.run(
-    c4,
-    'Standard Wellness AMC',
-    'Expired',
-    addDaysIso(-370),
-    addDaysIso(-5),
-    14000,
-    'Monthly Backups\nSeasonal Banner Updates\nBooking Form Monitoring',
-    'Client requested renewal invoice this week.'
-  );
-
-  // Domains & Hosting
-  const insertDomain = db.prepare(`
-    INSERT INTO domains_hosting (client_id, type, domain_name, provider, plan_details, expiry_date, renewal_cost, auto_renew, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertDomain.run(c1, 'Domain', 'mehtaorganics.in', 'GoDaddy', '.in Domain Registration', addDaysIso(6), 1200, 0, 'Manual renewal required.');
-  insertDomain.run(c1, 'Hosting', 'mehtaorganics.in', 'Hostinger', 'Cloud Startup Plan', addDaysIso(95), 8500, 1, 'Auto-renew enabled on DAVLABS card.');
-  insertDomain.run(c2, 'Domain & Hosting', 'verdantstudio.co', 'Cloudflare / Vercel', 'Pro Hosting + .co Domain', addDaysIso(22), 5400, 0, 'Send renewal quote to Ananya.');
-  insertDomain.run(c3, 'Domain', 'kulkarnitools.com', 'Namecheap', '.com Domain + Privacy', addDaysIso(350), 1450, 1, '');
-  insertDomain.run(c4, 'Hosting', 'nilawellness.in', 'DigitalOcean', 'Managed Droplet 2GB', addDaysIso(14), 6800, 0, 'Due in 2 weeks.');
-  insertDomain.run(c6, 'Domain', 'vermadental.in', 'GoDaddy', '.in Domain', addDaysIso(240), 1100, 0, '');
-
-  // Payments
-  const insertPayment = db.prepare(`
-    INSERT INTO payments (client_id, project_id, amount, payment_date, method, reference, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertPayment.run(c1, p1, 45000, addDaysIso(-42), 'Bank Transfer', 'NEFT-882104', '50% advance for storefront');
-  insertPayment.run(c1, p1, 20000, addDaysIso(-12), 'UPI', 'UPI-441902', 'Milestone 2 payment');
-  insertPayment.run(c2, p2, 55000, addDaysIso(-14), 'Bank Transfer', 'IMPS-330192', 'Full project settlement');
-  insertPayment.run(c3, p3, 25000, addDaysIso(-14), 'Bank Transfer', 'NEFT-771209', 'Onboarding advance');
-  insertPayment.run(c4, p4, 30000, addDaysIso(-38), 'UPI', 'UPI-910234', 'Initial booking portal advance');
-  insertPayment.run(c5, p5, 15000, addDaysIso(-28), 'Cheque', 'CHQ-00419', 'Initial deposit');
-  insertPayment.run(c6, p6, 30000, addDaysIso(-58), 'UPI', 'UPI-552190', 'Final payment received');
-
-  // Reminders
-  const insertReminder = db.prepare(`
-    INSERT INTO reminders (client_id, title, due_date, priority, is_done, notes)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-
-  insertReminder.run(c1, 'Renew mehtaorganics.in domain before expiry', addDaysIso(4), 'High', 0, 'Confirm with Rohan if he wants 2-year renewal.');
-  insertReminder.run(c4, 'Send AMC renewal invoice to Nila Wellness', addDaysIso(1), 'High', 0, 'AMC expired 5 days ago; send ₹14,000 renewal quote.');
-  insertReminder.run(c4, 'Final review call for Therapy Booking Portal', addDaysIso(3), 'Normal', 0, 'Walk reception staff through dashboard.');
-  insertReminder.run(c3, 'Follow up for CNC product catalog PDF', addDaysIso(2), 'Normal', 0, 'Call Vikram if not received by noon.');
-  insertReminder.run(c6, 'Pitch Annual Maintenance Plan (AMC) to Dr. Verma', addDaysIso(10), 'Normal', 0, '');
-}
-
-// ---------- Query Helpers ----------
-
-export function listClientsWithStats(filters?: {
+export async function listClientsWithStats(filters?: {
   q?: string;
   status?: string;
   amc?: string;
   duesOnly?: boolean;
-}): ClientWithStats[] {
-  const db = getDb();
-  processAutoRenewAmcs(db);
-  const rows = db
+}): Promise<ClientWithStats[]> {
+  const db = await getDb();
+  await processAutoRenewAmcs(db);
+
+  type ClientRow = Client & {
+    total_project_cost: number;
+    amount_received: number;
+    amc_outstanding: number;
+    active_projects_count: number;
+    amc_status: string | null;
+    amc_expiry_date: string | null;
+    next_domain_expiry: string | null;
+    next_domain_name: string | null;
+  };
+
+  const { results: rows } = await db
     .prepare(
       `
       SELECT
@@ -526,18 +435,7 @@ export function listClientsWithStats(filters?: {
       ORDER BY c.updated_at DESC, c.id DESC
     `
     )
-    .all() as Array<
-    Client & {
-      total_project_cost: number;
-      amount_received: number;
-      amc_outstanding: number;
-      active_projects_count: number;
-      amc_status: string | null;
-      amc_expiry_date: string | null;
-      next_domain_expiry: string | null;
-      next_domain_name: string | null;
-    }
-  >;
+    .all<ClientRow>();
 
   let results: ClientWithStats[] = rows.map((r) => {
     const billOutstanding = Math.max(0, r.total_project_cost - r.amount_received);
@@ -591,7 +489,7 @@ export function listClientsWithStats(filters?: {
   return results;
 }
 
-export function getClientProfile(id: number): {
+export async function getClientProfile(id: number): Promise<{
   client: ClientWithStats;
   projects: Project[];
   services: ServiceRecord[];
@@ -599,62 +497,80 @@ export function getClientProfile(id: number): {
   domains: DomainHosting[];
   payments: Payment[];
   reminders: Reminder[];
-} | null {
-  const db = getDb();
-  const all = listClientsWithStats();
+} | null> {
+  const db = await getDb();
+  const all = await listClientsWithStats();
   const client = all.find((c) => c.id === id);
   if (!client) return null;
 
-  const projects = db
-    .prepare('SELECT * FROM projects WHERE client_id = ? ORDER BY deadline ASC, id DESC')
-    .all(id) as unknown as Project[];
-
-  const services = db
-    .prepare('SELECT * FROM service_history WHERE client_id = ? ORDER BY service_date DESC, id DESC')
-    .all(id) as unknown as ServiceRecord[];
-
-  const amcs = db
-    .prepare('SELECT * FROM amc_contracts WHERE client_id = ? ORDER BY expiry_date DESC, id DESC')
-    .all(id) as unknown as AmcContract[];
-
-  const domains = db
-    .prepare('SELECT * FROM domains_hosting WHERE client_id = ? ORDER BY expiry_date ASC, id DESC')
-    .all(id) as unknown as DomainHosting[];
-
-  const payments = db
-    .prepare(
+  const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes] = await Promise.all([
+    db.prepare('SELECT * FROM projects WHERE client_id = ? ORDER BY deadline ASC, id DESC').bind(id).all<Project>(),
+    db.prepare('SELECT * FROM service_history WHERE client_id = ? ORDER BY service_date DESC, id DESC').bind(id).all<ServiceRecord>(),
+    db.prepare('SELECT * FROM amc_contracts WHERE client_id = ? ORDER BY expiry_date DESC, id DESC').bind(id).all<AmcContract>(),
+    db.prepare('SELECT * FROM domains_hosting WHERE client_id = ? ORDER BY expiry_date ASC, id DESC').bind(id).all<DomainHosting>(),
+    db
+      .prepare(
+        `
+        SELECT pay.*, p.name AS project_name
+        FROM payments pay
+        LEFT JOIN projects p ON p.id = pay.project_id
+        WHERE pay.client_id = ?
+        ORDER BY pay.payment_date DESC, pay.id DESC
       `
-      SELECT pay.*, p.name AS project_name
-      FROM payments pay
-      LEFT JOIN projects p ON p.id = pay.project_id
-      WHERE pay.client_id = ?
-      ORDER BY pay.payment_date DESC, pay.id DESC
-    `
-    )
-    .all(id) as unknown as Payment[];
+      )
+      .bind(id)
+      .all<Payment>(),
+    db.prepare('SELECT * FROM reminders WHERE client_id = ? ORDER BY is_done ASC, due_date ASC, id DESC').bind(id).all<Reminder>(),
+  ]);
 
-  const reminders = db
-    .prepare('SELECT * FROM reminders WHERE client_id = ? ORDER BY is_done ASC, due_date ASC, id DESC')
-    .all(id) as unknown as Reminder[];
-
-  return { client, projects, services, amcs, domains, payments, reminders };
+  return {
+    client,
+    projects: projectsRes.results,
+    services: servicesRes.results,
+    amcs: amcsRes.results,
+    domains: domainsRes.results,
+    payments: paymentsRes.results,
+    reminders: remindersRes.results,
+  };
 }
 
-export function listAllRenewals(): RenewalItem[] {
-  const db = getDb();
+export async function listAllRenewals(): Promise<RenewalItem[]> {
+  const db = await getDb();
   const items: RenewalItem[] = [];
 
-  const domains = db
-    .prepare(
+  const [domainsRes, amcsRes, projectsRes] = await Promise.all([
+    db
+      .prepare(
+        `
+        SELECT d.*, c.name AS client_name, c.company AS client_company
+        FROM domains_hosting d
+        JOIN clients c ON c.id = d.client_id
       `
-      SELECT d.*, c.name AS client_name, c.company AS client_company
-      FROM domains_hosting d
-      JOIN clients c ON c.id = d.client_id
-    `
-    )
-    .all() as Array<DomainHosting & { client_name: string; client_company: string }>;
+      )
+      .all<DomainHosting & { client_name: string; client_company: string }>(),
+    db
+      .prepare(
+        `
+        SELECT a.*, c.name AS client_name, c.company AS client_company
+        FROM amc_contracts a
+        JOIN clients c ON c.id = a.client_id
+        WHERE a.expiry_date != ''
+      `
+      )
+      .all<AmcContract & { client_name: string; client_company: string }>(),
+    db
+      .prepare(
+        `
+        SELECT p.*, c.name AS client_name, c.company AS client_company
+        FROM projects p
+        JOIN clients c ON c.id = p.client_id
+        WHERE p.status != 'Completed' AND p.deadline != ''
+      `
+      )
+      .all<Project & { client_name: string; client_company: string }>(),
+  ]);
 
-  for (const d of domains) {
+  for (const d of domainsRes.results) {
     items.push({
       kind: 'domain',
       id: d.id,
@@ -670,18 +586,7 @@ export function listAllRenewals(): RenewalItem[] {
     });
   }
 
-  const amcs = db
-    .prepare(
-      `
-      SELECT a.*, c.name AS client_name, c.company AS client_company
-      FROM amc_contracts a
-      JOIN clients c ON c.id = a.client_id
-      WHERE a.expiry_date != ''
-    `
-    )
-    .all() as Array<AmcContract & { client_name: string; client_company: string }>;
-
-  for (const a of amcs) {
+  for (const a of amcsRes.results) {
     items.push({
       kind: 'amc',
       id: a.id,
@@ -696,18 +601,7 @@ export function listAllRenewals(): RenewalItem[] {
     });
   }
 
-  const projects = db
-    .prepare(
-      `
-      SELECT p.*, c.name AS client_name, c.company AS client_company
-      FROM projects p
-      JOIN clients c ON c.id = p.client_id
-      WHERE p.status != 'Completed' AND p.deadline != ''
-    `
-    )
-    .all() as Array<Project & { client_name: string; client_company: string }>;
-
-  for (const p of projects) {
+  for (const p of projectsRes.results) {
     items.push({
       kind: 'project',
       id: p.id,
@@ -726,9 +620,9 @@ export function listAllRenewals(): RenewalItem[] {
   return items;
 }
 
-export function listAllPayments(): Payment[] {
-  const db = getDb();
-  return db
+export async function listAllPayments(): Promise<Payment[]> {
+  const db = await getDb();
+  const { results } = await db
     .prepare(
       `
       SELECT pay.*, c.name AS client_name, c.company AS client_company, p.name AS project_name
@@ -740,12 +634,13 @@ export function listAllPayments(): Payment[] {
                pay.id DESC
     `
     )
-    .all() as unknown as Payment[];
+    .all<Payment>();
+  return results;
 }
 
-export function listPendingPayments(): Payment[] {
-  const db = getDb();
-  return db
+export async function listPendingPayments(): Promise<Payment[]> {
+  const db = await getDb();
+  const { results } = await db
     .prepare(
       `
       SELECT pay.*, c.name AS client_name, c.company AS client_company, p.name AS project_name
@@ -756,12 +651,13 @@ export function listPendingPayments(): Payment[] {
       ORDER BY pay.due_date ASC, pay.id DESC
     `
     )
-    .all() as unknown as Payment[];
+    .all<Payment>();
+  return results;
 }
 
-export function listDueAmcContracts(): Array<AmcContract & { client_name: string; client_company: string }> {
-  const db = getDb();
-  return db
+export async function listDueAmcContracts(): Promise<Array<AmcContract & { client_name: string; client_company: string }>> {
+  const db = await getDb();
+  const { results } = await db
     .prepare(
       `
       SELECT a.*, c.name AS client_name, c.company AS client_company
@@ -772,13 +668,14 @@ export function listDueAmcContracts(): Array<AmcContract & { client_name: string
       ORDER BY a.expiry_date ASC
     `
     )
-    .all() as unknown as Array<AmcContract & { client_name: string; client_company: string }>;
+    .all<AmcContract & { client_name: string; client_company: string }>();
+  return results;
 }
 
-export function listReminders(includeDone = false): Reminder[] {
-  const db = getDb();
+export async function listReminders(includeDone = false): Promise<Reminder[]> {
+  const db = await getDb();
   const where = includeDone ? '' : 'WHERE r.is_done = 0';
-  return db
+  const { results } = await db
     .prepare(
       `
       SELECT r.*, c.name AS client_name, c.company AS client_company
@@ -788,20 +685,23 @@ export function listReminders(includeDone = false): Reminder[] {
       ORDER BY r.is_done ASC, r.due_date ASC, r.id DESC
     `
     )
-    .all() as unknown as Reminder[];
+    .all<Reminder>();
+  return results;
 }
 
-export function getDashboardSummary() {
-  const clients = listClientsWithStats();
-  const renewals = listAllRenewals();
-  const reminders = listReminders(false);
-  const payments = listAllPayments();
+export async function getDashboardSummary() {
+  const [clients, renewals, reminders, payments] = await Promise.all([
+    listClientsWithStats(),
+    listAllRenewals(),
+    listReminders(false),
+    listAllPayments(),
+  ]);
 
   const totalClients = clients.length;
   const activeClients = clients.filter((c) => c.status === 'Active').length;
   const activeProjects = clients.reduce((sum, c) => sum + c.active_projects_count, 0);
   const totalProjectCost = clients.reduce((sum, c) => sum + c.total_project_cost, 0);
-  const totalReceived = clients.reduce((sum, c) => sum + c.amount_received, 0);
+  const totalReceived = payments.filter((p) => p.status === 'Received').reduce((sum, p) => sum + p.amount, 0);
   const totalPendingDues = clients.reduce((sum, c) => sum + c.pending_dues, 0);
 
   const urgentRenewals = renewals.filter((r) => r.days_remaining <= 30);
@@ -825,4 +725,3 @@ export function getDashboardSummary() {
     clientsWithDues: clients.filter((c) => c.pending_dues > 0).slice(0, 5),
   };
 }
-

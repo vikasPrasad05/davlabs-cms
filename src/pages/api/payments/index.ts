@@ -4,7 +4,7 @@ import { todayIso } from '../../../lib/format';
 import { errorResponse, jsonResponse, paymentSchema } from '../../../lib/validation';
 
 export const GET: APIRoute = async () => {
-  return jsonResponse({ payments: listAllPayments() });
+  return jsonResponse({ payments: await listAllPayments() });
 };
 
 export const POST: APIRoute = async ({ request }) => {
@@ -20,15 +20,15 @@ export const POST: APIRoute = async ({ request }) => {
     const dueDate = isPending ? d.due_date || todayIso() : d.due_date || '';
     const isStandaloneDue = isPending && !d.project_id ? 1 : 0;
 
-    const db = getDb();
-    const res = db
+    const db = await getDb();
+    const res = await db
       .prepare(
         `
         INSERT INTO payments (client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `
       )
-      .run(
+      .bind(
         d.client_id,
         d.project_id,
         d.amount,
@@ -39,10 +39,11 @@ export const POST: APIRoute = async ({ request }) => {
         d.method,
         d.reference,
         d.notes
-      );
+      )
+      .run();
 
-    db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").run(d.client_id);
-    return jsonResponse({ id: Number(res.lastInsertRowid) }, 201);
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
+    return jsonResponse({ id: Number(res.meta.last_row_id) }, 201);
   } catch {
     return errorResponse('Failed to record payment', 500);
   }

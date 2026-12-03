@@ -6,7 +6,7 @@ export const GET: APIRoute = async ({ params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id) || id <= 0) return errorResponse('Invalid client ID', 400);
 
-  const profile = getClientProfile(id);
+  const profile = await getClientProfile(id);
   if (!profile) return errorResponse('Client not found', 404);
   return jsonResponse(profile);
 };
@@ -23,8 +23,8 @@ export const PATCH: APIRoute = async ({ params, request }) => {
     }
 
     const d = parsed.data;
-    const db = getDb();
-    const res = db
+    const db = await getDb();
+    const res = await db
       .prepare(
         `
         UPDATE clients
@@ -33,9 +33,10 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         WHERE id = ?
       `
       )
-      .run(d.name, d.company, d.email, d.phone, d.whatsapp, d.address, d.status, d.services_summary, d.notes, id);
+      .bind(d.name, d.company, d.email, d.phone, d.whatsapp, d.address, d.status, d.services_summary, d.notes, id)
+      .run();
 
-    if (res.changes === 0) return errorResponse('Client not found', 404);
+    if (res.meta.changes === 0) return errorResponse('Client not found', 404);
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update client', 500);
@@ -46,9 +47,8 @@ export const DELETE: APIRoute = async ({ params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id) || id <= 0) return errorResponse('Invalid client ID', 400);
 
-  const db = getDb();
-  const res = db.prepare('DELETE FROM clients WHERE id = ?').run(id);
-  if (res.changes === 0) return errorResponse('Client not found', 404);
+  const db = await getDb();
+  const res = await db.prepare('DELETE FROM clients WHERE id = ?').bind(id).run();
+  if (res.meta.changes === 0) return errorResponse('Client not found', 404);
   return jsonResponse({ ok: true });
 };
-

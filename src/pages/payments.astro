@@ -5,12 +5,12 @@ import StatusBadge from '../components/StatusBadge.astro';
 import { listAllPayments, listClientsWithStats, listDueAmcContracts, listPendingPayments } from '../lib/db';
 import { formatCurrency, formatDate, todayIso } from '../lib/format';
 
-const payments = listAllPayments();
-const allPending = listPendingPayments();
+const payments = await listAllPayments();
+const allPending = await listPendingPayments();
 const pendingBillEntries = allPending.filter((p) => !p.reference.startsWith('AMC-'));
 const pendingAmcEntries = allPending.filter((p) => p.reference.startsWith('AMC-'));
-const dueAmcs = listDueAmcContracts().filter((a) => a.status === 'Expired');
-const clients = listClientsWithStats();
+const dueAmcs = (await listDueAmcContracts()).filter((a) => a.status === 'Expired');
+const clients = await listClientsWithStats();
 const clientsWithBillDue = clients.filter((c) => c.bill_outstanding > 0);
 const clientsWithAnyDue = clients.filter((c) => c.bill_outstanding > 0 || c.amc_outstanding > 0);
 const today = todayIso();

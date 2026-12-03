@@ -13,8 +13,8 @@ export const PATCH: APIRoute = async ({ params, request }) => {
       return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid service record', 400);
     }
     const d = parsed.data;
-    const db = getDb();
-    const res = db
+    const db = await getDb();
+    const res = await db
       .prepare(
         `
         UPDATE service_history
@@ -22,9 +22,10 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         WHERE id = ?
       `
       )
-      .run(d.service_name, d.category, d.service_date, d.status, d.notes, id);
+      .bind(d.service_name, d.category, d.service_date, d.status, d.notes, id)
+      .run();
 
-    if (res.changes === 0) return errorResponse('Service record not found', 404);
+    if (res.meta.changes === 0) return errorResponse('Service record not found', 404);
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update service record', 500);
@@ -35,9 +36,8 @@ export const DELETE: APIRoute = async ({ params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id) || id <= 0) return errorResponse('Invalid service ID', 400);
 
-  const db = getDb();
-  const res = db.prepare('DELETE FROM service_history WHERE id = ?').run(id);
-  if (res.changes === 0) return errorResponse('Service record not found', 404);
+  const db = await getDb();
+  const res = await db.prepare('DELETE FROM service_history WHERE id = ?').bind(id).run();
+  if (res.meta.changes === 0) return errorResponse('Service record not found', 404);
   return jsonResponse({ ok: true });
 };
-

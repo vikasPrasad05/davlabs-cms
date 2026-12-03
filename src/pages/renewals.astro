@@ -7,7 +7,7 @@ import { formatCurrency, formatDate, urgencyLabel } from '../lib/format';
 const kind = Astro.url.searchParams.get('kind') ?? 'all';
 const windowFilter = Astro.url.searchParams.get('window') ?? 'all';
 
-const allItems = listAllRenewals();
+const allItems = await listAllRenewals();
 const allCount = allItems.length;
 const domainCount = allItems.filter((i) => i.kind === 'domain').length;
 const amcCount = allItems.filter((i) => i.kind === 'amc').length;

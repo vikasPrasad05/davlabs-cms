@@ -9,7 +9,7 @@ interface Props {
 }
 
 const { title, activeNav = 'dashboard' } = Astro.props;
-const summary = getDashboardSummary();
+const summary = await getDashboardSummary();
 const alertCount = summary.urgentRenewalsCount + summary.openRemindersCount;
 const today = formatDate(todayIso());
 

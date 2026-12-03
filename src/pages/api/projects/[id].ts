@@ -13,8 +13,8 @@ export const PATCH: APIRoute = async ({ params, request }) => {
       return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid project data', 400);
     }
     const d = parsed.data;
-    const db = getDb();
-    const res = db
+    const db = await getDb();
+    const res = await db
       .prepare(
         `
         UPDATE projects
@@ -22,10 +22,11 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         WHERE id = ?
       `
       )
-      .run(d.name, d.description, d.status, d.progress, d.cost, d.start_date, d.deadline, id);
+      .bind(d.name, d.description, d.status, d.progress, d.cost, d.start_date, d.deadline, id)
+      .run();
 
-    if (res.changes === 0) return errorResponse('Project not found', 404);
-    db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").run(d.client_id);
+    if (res.meta.changes === 0) return errorResponse('Project not found', 404);
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update project', 500);
@@ -36,9 +37,8 @@ export const DELETE: APIRoute = async ({ params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id) || id <= 0) return errorResponse('Invalid project ID', 400);
 
-  const db = getDb();
-  const res = db.prepare('DELETE FROM projects WHERE id = ?').run(id);
-  if (res.changes === 0) return errorResponse('Project not found', 404);
+  const db = await getDb();
+  const res = await db.prepare('DELETE FROM projects WHERE id = ?').bind(id).run();
+  if (res.meta.changes === 0) return errorResponse('Project not found', 404);
   return jsonResponse({ ok: true });
 };
-

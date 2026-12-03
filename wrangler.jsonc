@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "davlabs-client-cms",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "davlabs-cms-db",
+      "database_id": "b93cbfb5-fb69-452e-8115-b22cff5dd093",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

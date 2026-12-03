@@ -10,20 +10,20 @@ export const POST: APIRoute = async ({ request }) => {
       return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid service record', 400);
     }
     const d = parsed.data;
-    const db = getDb();
-    const res = db
+    const db = await getDb();
+    const res = await db
       .prepare(
         `
         INSERT INTO service_history (client_id, service_name, category, service_date, status, notes)
         VALUES (?, ?, ?, ?, ?, ?)
       `
       )
-      .run(d.client_id, d.service_name, d.category, d.service_date, d.status, d.notes);
+      .bind(d.client_id, d.service_name, d.category, d.service_date, d.status, d.notes)
+      .run();
 
-    db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").run(d.client_id);
-    return jsonResponse({ id: Number(res.lastInsertRowid) }, 201);
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
+    return jsonResponse({ id: Number(res.meta.last_row_id) }, 201);
   } catch {
     return errorResponse('Failed to add service record', 500);
   }
 };
-

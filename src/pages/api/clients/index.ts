@@ -9,7 +9,7 @@ export const GET: APIRoute = async ({ url }) => {
   const amc = url.searchParams.get('amc') ?? undefined;
   const duesOnly = url.searchParams.get('dues') === '1';
 
-  const clients = listClientsWithStats({ q, status, amc, duesOnly });
+  const clients = await listClientsWithStats({ q, status, amc, duesOnly });
   return jsonResponse({ clients });
 };
 
@@ -22,45 +22,50 @@ export const POST: APIRoute = async ({ request }) => {
     }
 
     const d = parsed.data;
-    const db = getDb();
-    const result = db
+    const db = await getDb();
+    const result = await db
       .prepare(
         `
         INSERT INTO clients (name, company, email, phone, whatsapp, address, status, services_summary, notes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `
       )
-      .run(d.name, d.company, d.email, d.phone, d.whatsapp, d.address, d.status, d.services_summary, d.notes);
+      .bind(d.name, d.company, d.email, d.phone, d.whatsapp, d.address, d.status, d.services_summary, d.notes)
+      .run();
 
-    const clientId = Number(result.lastInsertRowid);
+    const clientId = Number(result.meta.last_row_id);
     const today = todayIso();
 
     let projectId: number | null = null;
     if (d.initial_total_cost > 0) {
-      const projRes = db
+      const projRes = await db
         .prepare(
           `
           INSERT INTO projects (client_id, name, description, status, progress, cost, start_date, deadline)
           VALUES (?, ?, ?, 'In Progress', 0, ?, ?, '')
         `
         )
-        .run(
+        .bind(
           clientId,
           d.services_summary ? d.services_summary.split(',')[0].trim() : 'Initial Project / Service',
           'Created during client onboarding',
           d.initial_total_cost,
           today
-        );
-      projectId = Number(projRes.lastInsertRowid);
+        )
+        .run();
+      projectId = Number(projRes.meta.last_row_id);
     }
 
     if (d.initial_paid_amount > 0) {
-      db.prepare(
+      await db
+        .prepare(
+          `
+          INSERT INTO payments (client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+          VALUES (?, ?, ?, ?, '', 'Received', 0, ?, '', 'Initial payment on onboarding')
         `
-        INSERT INTO payments (client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
-        VALUES (?, ?, ?, ?, '', 'Received', 0, ?, '', 'Initial payment on onboarding')
-      `
-      ).run(clientId, projectId, d.initial_paid_amount, today, d.initial_payment_method);
+        )
+        .bind(clientId, projectId, d.initial_paid_amount, today, d.initial_payment_method)
+        .run();
     }
 
     return jsonResponse({ id: clientId }, 201);
