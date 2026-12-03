@@ -35,6 +35,36 @@ export const PATCH: APIRoute = async ({ params, request }) => {
       return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid payment data', 400);
     }
     const d = parsed.data;
+    if (d.amount <= 0) {
+      return errorResponse('Amount must be greater than 0', 400);
+    }
+
+    const today = todayIso();
+    if (typeof d.total_cost === 'number') {
+      const row = await db
+        .prepare('SELECT COALESCE(SUM(cost), 0) AS total FROM projects WHERE client_id = ?')
+        .bind(d.client_id)
+        .first<{ total: number }>();
+      const currentTotal = Number(row?.total ?? 0);
+      if (Math.abs(d.total_cost - currentTotal) >= 0.01) {
+        const firstProj = await db
+          .prepare('SELECT id, cost FROM projects WHERE client_id = ? ORDER BY id ASC LIMIT 1')
+          .bind(d.client_id)
+          .first<{ id: number; cost: number }>();
+        if (firstProj) {
+          const updatedCost = Math.max(0, Number(firstProj.cost) + (d.total_cost - currentTotal));
+          await db.prepare('UPDATE projects SET cost = ? WHERE id = ?').bind(updatedCost, firstProj.id).run();
+        } else if (d.total_cost > 0) {
+          await db
+            .prepare(
+              "INSERT INTO projects (client_id, name, description, status, progress, cost, start_date, deadline) VALUES (?, 'Project / Service', 'Created from payment entry', 'In Progress', 30, ?, ?, '')"
+            )
+            .bind(d.client_id, d.total_cost, today)
+            .run();
+        }
+      }
+    }
+
     const res = await db
       .prepare(
         `
@@ -43,10 +73,11 @@ export const PATCH: APIRoute = async ({ params, request }) => {
         WHERE id = ?
       `
       )
-      .bind(d.project_id, d.amount, d.payment_date, d.due_date, d.status, d.method, d.reference, d.notes, id)
+      .bind(d.project_id, d.amount, d.payment_date || today, d.due_date, d.status, d.method, d.reference, d.notes, id)
       .run();
 
     if (res.meta.changes === 0) return errorResponse('Payment not found', 404);
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ?").bind(d.client_id).run();
     return jsonResponse({ ok: true });
   } catch {
     return errorResponse('Failed to update payment', 500);

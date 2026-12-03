@@ -264,6 +264,9 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
                         Mark Paid
                       </button>
                     )}
+                    <button type="button" class="edit-payment-btn win-btn win-btn-sm" data-item={JSON.stringify(p)}>
+                      Edit
+                    </button>
                     <button type="button" class="delete-payment-btn win-btn win-btn-sm" data-id={p.id}>
                       Delete
                     </button>
@@ -277,30 +280,19 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
     </div>
   </section>
 
-  <!-- Record Payment Dialog -->
-  <dialog id="global-payment-modal" class="win-dialog w-full max-w-[400px] m-auto">
+  <!-- Single Unified Record / Edit Payment Dialog -->
+  <dialog id="global-payment-modal" class="win-dialog w-full max-w-[420px] m-auto">
     <form id="global-payment-form" class="flex flex-col gap-[2px]">
       <div class="win-titlebar">
         <span id="gp-modal-title">Record Client Payment</span>
         <button type="button" id="close-global-payment" class="win-title-btn" aria-label="Close">x</button>
       </div>
       <div class="p-[8px] space-y-[5px]">
-        <div class="flex items-center gap-[6px]">
-          <span class="w-[92px] shrink-0">Type:</span>
-          <div class="flex items-center gap-[10px]">
-            <label class="inline-flex items-center gap-[4px] cursor-pointer">
-              <input type="radio" name="status" value="Received" checked class="gp-status-radio" />
-              <span>Payment Received</span>
-            </label>
-            <label class="inline-flex items-center gap-[4px] cursor-pointer">
-              <input type="radio" name="status" value="Pending" class="gp-status-radio" />
-              <span>Pending Due</span>
-            </label>
-          </div>
-        </div>
+        <input type="hidden" name="id" id="gp-id" />
+        <input type="hidden" name="status" id="gp-status" value="Received" />
 
         <div class="flex items-center gap-[6px]">
-          <label for="pay-cp-input" class="w-[92px] shrink-0">Client:</label>
+          <label for="pay-cp-input" class="w-[106px] shrink-0">Client *:</label>
           <ClientPicker
             name="client_id"
             clients={clients}
@@ -312,40 +304,48 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
         </div>
 
         <div class="flex items-center gap-[6px]">
-          <label for="gp-amount" class="w-[92px] shrink-0">Amount (INR):</label>
-          <input id="gp-amount" type="number" name="amount" required min="1" step="1" placeholder="15000" class="win-input flex-1 text-right" />
-        </div>
-
-        <div id="gp-date-received-wrap" class="flex items-center gap-[6px]">
-          <label for="gp-pdate" class="w-[92px] shrink-0">Payment Date:</label>
-          <input id="gp-pdate" type="date" name="payment_date" value={today} class="win-input flex-1" />
-        </div>
-
-        <div id="gp-date-due-wrap" class="hidden flex items-center gap-[6px]">
-          <label for="gp-ddate" class="w-[92px] shrink-0">Due Date:</label>
-          <input id="gp-ddate" type="date" name="due_date" value={today} class="win-input flex-1" />
-        </div>
-
-        <div id="gp-method-row" class="space-y-[5px]">
-          <div class="flex items-center gap-[6px]">
-            <label for="gp-method" class="w-[92px] shrink-0">Method:</label>
-            <select id="gp-method" name="method" class="win-input flex-1">
-              <option value="UPI">UPI</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Card">Card</option>
-              <option value="Cash">Cash</option>
-              <option value="Cheque">Cheque</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div class="flex items-center gap-[6px]">
-            <label for="gp-ref" class="w-[92px] shrink-0">Reference #:</label>
-            <input id="gp-ref" type="text" name="reference" placeholder="UPI / NEFT / Inv #" class="win-input flex-1" />
-          </div>
+          <label for="gp-total" class="w-[106px] shrink-0">Total Cost (INR):</label>
+          <input id="gp-total" type="number" name="total_cost" min="0" step="1" value="0" class="win-input flex-1 text-right" />
         </div>
 
         <div class="flex items-center gap-[6px]">
-          <label for="gp-notes" class="w-[92px] shrink-0">Notes:</label>
+          <label for="gp-amount" class="w-[106px] shrink-0">Received (INR) *:</label>
+          <input id="gp-amount" type="number" name="amount" min="0" step="1" placeholder="0" class="win-input flex-1 text-right" />
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <span class="w-[106px] shrink-0">Pending (Auto):</span>
+          <div id="gp-pending-preview" class="win-status-panel flex-1 px-[5px] py-[2px] text-right font-bold tabular-nums">
+            ₹0
+          </div>
+        </div>
+
+        <div class="win-sep-h my-[3px]"></div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-pdate" class="w-[106px] shrink-0">Payment Date:</label>
+          <input id="gp-pdate" type="date" name="payment_date" value={today} class="win-input flex-1" />
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-method" class="w-[106px] shrink-0">Method:</label>
+          <select id="gp-method" name="method" class="win-input flex-1">
+            <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Card">Card</option>
+            <option value="Cash">Cash</option>
+            <option value="Cheque">Cheque</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-ref" class="w-[106px] shrink-0">Reference #:</label>
+          <input id="gp-ref" type="text" name="reference" placeholder="UPI / NEFT / Inv #" class="win-input flex-1" />
+        </div>
+
+        <div class="flex items-center gap-[6px]">
+          <label for="gp-notes" class="w-[106px] shrink-0">Notes:</label>
           <input id="gp-notes" type="text" name="notes" placeholder="Website balance, AMC fee..." class="win-input flex-1" />
         </div>
 
@@ -357,31 +357,89 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
     </form>
   </dialog>
 
-  <script is:inline define:vars={{ today }}>
+  <script is:inline define:vars={{ today, clientsMeta: clients.map(c => ({ id: c.id, company: c.company, name: c.name, total: c.total_project_cost, received: c.amount_received })) }}>
     (function () {
       const modal = document.getElementById('global-payment-modal');
       const form = document.getElementById('global-payment-form');
       const titleEl = document.getElementById('gp-modal-title');
-      const recvWrap = document.getElementById('gp-date-received-wrap');
-      const dueWrap = document.getElementById('gp-date-due-wrap');
-      const methodRow = document.getElementById('gp-method-row');
+      const gpId = document.getElementById('gp-id');
+      const gpStatus = document.getElementById('gp-status');
+      const gpTotal = document.getElementById('gp-total');
+      const gpAmount = document.getElementById('gp-amount');
+      const gpPending = document.getElementById('gp-pending-preview');
+      const cpHidden = form?.querySelector('.cp-hidden');
+      const cpInput = document.getElementById('pay-cp-input');
+      const cpClear = form?.querySelector('.cp-clear');
+      let editingOriginalAmt = 0;
 
-      function syncMode(mode) {
-        const isPending = mode === 'Pending';
-        titleEl.textContent = isPending ? 'Add Pending Payment (Due)' : 'Record Payment Received';
-        recvWrap.classList.toggle('hidden', isPending);
-        dueWrap.classList.toggle('hidden', !isPending);
-        methodRow.classList.toggle('hidden', isPending);
+      function getClientMeta(cid) {
+        return clientsMeta.find((c) => String(c.id) === String(cid));
       }
 
-      document.querySelectorAll('.gp-status-radio').forEach((r) => {
-        r.addEventListener('change', () => syncMode(r.value));
+      function updatePendingPreview() {
+        const meta = getClientMeta(cpHidden?.value);
+        const total = Number(gpTotal.value || 0);
+        const amt = Number(gpAmount.value || 0);
+        const priorReceived = meta ? meta.received : 0;
+        const baseReceived = gpId.value ? Math.max(0, priorReceived - editingOriginalAmt) : priorReceived;
+        const pending = Math.max(0, total - (baseReceived + amt));
+        gpPending.textContent = new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency: 'INR',
+          maximumFractionDigits: 0,
+        }).format(pending);
+      }
+
+      // Sync Total Cost whenever a client is picked
+      form?.querySelector('.cp-menu')?.addEventListener('click', () => {
+        setTimeout(() => {
+          const meta = getClientMeta(cpHidden?.value);
+          if (meta && !gpId.value) {
+            gpTotal.value = String(meta.total || 0);
+          }
+          updatePendingPreview();
+        }, 0);
       });
 
+      gpTotal?.addEventListener('input', updatePendingPreview);
+      gpAmount?.addEventListener('input', updatePendingPreview);
+
       document.getElementById('open-global-payment')?.addEventListener('click', () => {
-        form.querySelector('input[name="status"][value="Received"]').checked = true;
-        syncMode('Received');
+        form.reset();
+        gpId.value = '';
+        gpStatus.value = 'Received';
+        editingOriginalAmt = 0;
+        if (cpHidden) cpHidden.value = '';
+        if (cpInput) cpInput.value = '';
+        cpClear?.classList.add('hidden');
+        gpTotal.value = '0';
+        gpAmount.value = '';
+        document.getElementById('gp-pdate').value = today;
+        titleEl.textContent = 'Record Client Payment';
+        updatePendingPreview();
         modal.showModal();
+      });
+
+      document.querySelectorAll('.edit-payment-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = JSON.parse(btn.getAttribute('data-item'));
+          const meta = getClientMeta(item.client_id);
+          gpId.value = String(item.id);
+          gpStatus.value = item.status || 'Received';
+          editingOriginalAmt = item.status === 'Received' ? Number(item.amount || 0) : 0;
+          if (cpHidden) cpHidden.value = String(item.client_id);
+          if (cpInput) cpInput.value = meta ? `${meta.company} (${meta.name})` : (item.client_company || '');
+          cpClear?.classList.remove('hidden');
+          gpTotal.value = String(meta ? meta.total : 0);
+          gpAmount.value = String(item.amount || 0);
+          document.getElementById('gp-pdate').value = item.payment_date || item.due_date || today;
+          document.getElementById('gp-method').value = item.method || 'UPI';
+          document.getElementById('gp-ref').value = item.reference || '';
+          document.getElementById('gp-notes').value = item.notes || '';
+          titleEl.textContent = 'Edit Payment';
+          updatePendingPreview();
+          modal.showModal();
+        });
       });
 
       document.getElementById('close-global-payment')?.addEventListener('click', () => modal.close());
@@ -390,9 +448,10 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
       form?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(form);
+        const id = fd.get('id');
         try {
-          await window.apiRequest('/api/payments', 'POST', Object.fromEntries(fd.entries()));
-          window.showToast(fd.get('status') === 'Pending' ? 'Pending payment saved.' : 'Payment recorded.');
+          await window.apiRequest(id ? `/api/payments/${id}` : '/api/payments', id ? 'PATCH' : 'POST', Object.fromEntries(fd.entries()));
+          window.showToast(id ? 'Payment updated.' : 'Payment recorded.');
           setTimeout(() => window.location.reload(), 200);
         } catch (err) {
           window.showToast(err.message, true);

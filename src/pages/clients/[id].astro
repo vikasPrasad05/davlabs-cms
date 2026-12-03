@@ -292,10 +292,7 @@ const today = todayIso();
     <section id="tab-payments" class="tab-panel hidden space-y-[6px]">
       <div class="flex flex-wrap items-center justify-between gap-[6px]">
         <span class="font-bold">Payment History &amp; Pending Dues</span>
-        <div class="flex items-center gap-[6px]">
-          <button type="button" id="add-pending-due-btn" class="win-btn win-btn-sm">Add Pending Due...</button>
-          <button type="button" id="add-payment-btn" class="win-btn win-btn-sm">Record Payment...</button>
-        </div>
+        <button type="button" id="add-payment-btn" class="win-btn win-btn-sm">Record Payment...</button>
       </div>
       <div class="win-grid-wrap">
         <table class="win-grid">
@@ -334,6 +331,7 @@ const today = todayIso();
                       {isPending && (
                         <button type="button" class="profile-mark-paid-btn win-btn win-btn-sm" data-id={pay.id}>Mark Paid</button>
                       )}
+                      <button type="button" class="edit-payment-btn win-btn win-btn-sm" data-item={JSON.stringify(pay)}>Edit</button>
                       <button type="button" class="delete-item-btn win-btn win-btn-sm" data-url={`/api/payments/${pay.id}`} data-label={`payment of ${formatCurrency(pay.amount)}`}>Delete</button>
                     </td>
                   </tr>
@@ -652,65 +650,62 @@ const today = todayIso();
     </form>
   </dialog>
 
-  <!-- Payment Dialog -->
-  <dialog id="payment-modal" class="win-dialog w-full max-w-[400px] m-auto">
+  <!-- Single Unified Payment Dialog (Add or Edit) -->
+  <dialog id="payment-modal" class="win-dialog w-full max-w-[420px] m-auto">
     <form id="payment-form" class="flex flex-col gap-[2px]">
       <div class="win-titlebar">
         <span id="prof-pay-title">Record Payment</span>
         <button type="button" data-close="payment-modal" class="win-title-btn" aria-label="Close">x</button>
       </div>
       <div class="p-[8px] space-y-[5px]">
+        <input type="hidden" name="id" id="pp-id" />
+        <input type="hidden" name="status" id="pp-status" value="Received" />
+
         <div class="flex items-center gap-[6px]">
-          <span class="w-[92px] shrink-0">Type:</span>
-          <div class="flex items-center gap-[10px]">
-            <label class="inline-flex items-center gap-[4px] cursor-pointer">
-              <input type="radio" name="status" value="Received" checked class="prof-pay-status" />
-              <span>Received</span>
-            </label>
-            <label class="inline-flex items-center gap-[4px] cursor-pointer">
-              <input type="radio" name="status" value="Pending" class="prof-pay-status" />
-              <span>Pending Due</span>
-            </label>
+          <label for="pp-total" class="w-[106px] shrink-0">Total Cost (INR):</label>
+          <input id="pp-total" type="number" name="total_cost" min="0" step="1" value={client.total_project_cost} class="win-input flex-1 text-right" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="pp-amt" class="w-[106px] shrink-0">Received (INR) *:</label>
+          <input id="pp-amt" type="number" name="amount" min="0" step="1" placeholder="0" class="win-input flex-1 text-right" />
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <span class="w-[106px] shrink-0">Pending (Auto):</span>
+          <div id="pp-pending-preview" class="win-status-panel flex-1 px-[5px] py-[2px] text-right font-bold tabular-nums">
+            {formatCurrency(client.pending_dues)}
           </div>
         </div>
+
+        <div class="win-sep-h my-[3px]"></div>
+
         <div class="flex items-center gap-[6px]">
-          <label for="pp-amt" class="w-[92px] shrink-0">Amount (INR) *:</label>
-          <input id="pp-amt" type="number" name="amount" required min="1" step="1" placeholder="10000" class="win-input flex-1 text-right" />
-        </div>
-        <div id="prof-pay-date-wrap" class="flex items-center gap-[6px]">
-          <label for="pp-pdate" class="w-[92px] shrink-0">Payment Date:</label>
+          <label for="pp-pdate" class="w-[106px] shrink-0">Payment Date:</label>
           <input id="pp-pdate" type="date" name="payment_date" value={today} class="win-input flex-1" />
         </div>
-        <div id="prof-pay-due-wrap" class="hidden flex items-center gap-[6px]">
-          <label for="pp-ddate" class="w-[92px] shrink-0">Due Date:</label>
-          <input id="pp-ddate" type="date" name="due_date" value={today} class="win-input flex-1" />
-        </div>
-        <div id="prof-pay-method-row" class="space-y-[5px]">
-          <div class="flex items-center gap-[6px]">
-            <label for="pp-method" class="w-[92px] shrink-0">Method:</label>
-            <select id="pp-method" name="method" class="win-input flex-1">
-              <option value="UPI">UPI</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Card">Card</option>
-              <option value="Cash">Cash</option>
-              <option value="Cheque">Cheque</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div class="flex items-center gap-[6px]">
-            <label for="pp-proj" class="w-[92px] shrink-0">Project:</label>
-            <select id="pp-proj" name="project_id" class="win-input flex-1">
-              <option value="">General Account</option>
-              {projects.map((p) => <option value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="pp-method" class="w-[106px] shrink-0">Method:</label>
+          <select id="pp-method" name="method" class="win-input flex-1">
+            <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Card">Card</option>
+            <option value="Cash">Cash</option>
+            <option value="Cheque">Cheque</option>
+            <option value="Other">Other</option>
+          </select>
         </div>
         <div class="flex items-center gap-[6px]">
-          <label for="pp-ref" class="w-[92px] shrink-0">Reference #:</label>
+          <label for="pp-proj" class="w-[106px] shrink-0">Project:</label>
+          <select id="pp-proj" name="project_id" class="win-input flex-1">
+            <option value="">General Account</option>
+            {projects.map((p) => <option value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+        <div class="flex items-center gap-[6px]">
+          <label for="pp-ref" class="w-[106px] shrink-0">Reference #:</label>
           <input id="pp-ref" type="text" name="reference" class="win-input flex-1" />
         </div>
         <div class="flex items-center gap-[6px]">
-          <label for="pp-notes" class="w-[92px] shrink-0">Notes:</label>
+          <label for="pp-notes" class="w-[106px] shrink-0">Notes:</label>
           <input id="pp-notes" type="text" name="notes" class="win-input flex-1" />
         </div>
         <div class="flex justify-end gap-[6px] pt-[8px]">
@@ -756,7 +751,7 @@ const today = todayIso();
     </form>
   </dialog>
 
-  <script is:inline define:vars={{ clientId: client.id, companyName: client.company, today }}>
+  <script is:inline define:vars={{ clientId: client.id, companyName: client.company, today, clientTotalCost: client.total_project_cost, clientReceived: client.amount_received }}>
     (function () {
       const tabs = document.querySelectorAll('.profile-tab');
       const panels = document.querySelectorAll('.tab-panel');
@@ -975,45 +970,71 @@ const today = todayIso();
       const payModal = document.getElementById('payment-modal');
       const payForm = document.getElementById('payment-form');
       const profPayTitle = document.getElementById('prof-pay-title');
-      const profDateWrap = document.getElementById('prof-pay-date-wrap');
-      const profDueWrap = document.getElementById('prof-pay-due-wrap');
-      const profMethodRow = document.getElementById('prof-pay-method-row');
+      const ppId = document.getElementById('pp-id');
+      const ppStatus = document.getElementById('pp-status');
+      const ppTotal = document.getElementById('pp-total');
+      const ppAmt = document.getElementById('pp-amt');
+      const ppPendingPreview = document.getElementById('pp-pending-preview');
+      let editingOriginalAmt = 0;
 
-      function syncProfPayMode(mode) {
-        const isPending = mode === 'Pending';
-        profPayTitle.textContent = isPending ? 'Add Pending Due' : 'Record Payment';
-        profDateWrap.classList.toggle('hidden', isPending);
-        profDueWrap.classList.toggle('hidden', !isPending);
-        profMethodRow.classList.toggle('hidden', isPending);
+      function updatePendingPreview() {
+        const total = Number(ppTotal.value || 0);
+        const amt = Number(ppAmt.value || 0);
+        const baseReceived = ppId.value ? Math.max(0, clientReceived - editingOriginalAmt) : clientReceived;
+        const pending = Math.max(0, total - (baseReceived + amt));
+        ppPendingPreview.textContent = new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency: 'INR',
+          maximumFractionDigits: 0,
+        }).format(pending);
       }
 
-      document.querySelectorAll('.prof-pay-status').forEach((r) => {
-        r.addEventListener('change', () => syncProfPayMode(r.value));
-      });
+      ppTotal?.addEventListener('input', updatePendingPreview);
+      ppAmt?.addEventListener('input', updatePendingPreview);
 
-      document.getElementById('quick-payment-btn')?.addEventListener('click', () => {
-        payForm.querySelector('input[name="status"][value="Received"]').checked = true;
-        syncProfPayMode('Received');
+      function openAddPaymentModal() {
+        payForm.reset();
+        ppId.value = '';
+        ppStatus.value = 'Received';
+        ppTotal.value = String(clientTotalCost);
+        ppAmt.value = '';
+        editingOriginalAmt = 0;
+        document.getElementById('pp-pdate').value = today;
+        profPayTitle.textContent = 'Record Payment';
+        updatePendingPreview();
         payModal.showModal();
-      });
-      document.getElementById('add-payment-btn')?.addEventListener('click', () => {
-        payForm.querySelector('input[name="status"][value="Received"]').checked = true;
-        syncProfPayMode('Received');
-        payModal.showModal();
-      });
-      document.getElementById('add-pending-due-btn')?.addEventListener('click', () => {
-        payForm.querySelector('input[name="status"][value="Pending"]').checked = true;
-        syncProfPayMode('Pending');
-        payModal.showModal();
+      }
+
+      document.getElementById('quick-payment-btn')?.addEventListener('click', openAddPaymentModal);
+      document.getElementById('add-payment-btn')?.addEventListener('click', openAddPaymentModal);
+
+      document.querySelectorAll('.edit-payment-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = JSON.parse(btn.getAttribute('data-item'));
+          ppId.value = String(item.id);
+          ppStatus.value = item.status || 'Received';
+          ppTotal.value = String(clientTotalCost);
+          ppAmt.value = String(item.amount || 0);
+          editingOriginalAmt = item.status === 'Received' ? Number(item.amount || 0) : 0;
+          document.getElementById('pp-pdate').value = item.payment_date || item.due_date || today;
+          document.getElementById('pp-method').value = item.method || 'UPI';
+          document.getElementById('pp-proj').value = item.project_id ? String(item.project_id) : '';
+          document.getElementById('pp-ref').value = item.reference || '';
+          document.getElementById('pp-notes').value = item.notes || '';
+          profPayTitle.textContent = 'Edit Payment';
+          updatePendingPreview();
+          payModal.showModal();
+        });
       });
 
       payForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(payForm);
+        const id = fd.get('id');
         const payload = { ...Object.fromEntries(fd.entries()), client_id: clientId };
         try {
-          await window.apiRequest('/api/payments', 'POST', payload);
-          window.showToast(fd.get('status') === 'Pending' ? 'Pending due added.' : 'Payment recorded.');
+          await window.apiRequest(id ? `/api/payments/${id}` : '/api/payments', id ? 'PATCH' : 'POST', payload);
+          window.showToast(id ? 'Payment updated.' : 'Payment recorded.');
           setTimeout(() => window.location.reload(), 200);
         } catch (err) {
           window.showToast(err.message, true);

@@ -67,7 +67,8 @@ export const paymentSchema = z.object({
     .union([z.coerce.number().int().positive(), z.literal(''), z.null()])
     .optional()
     .transform((v) => (typeof v === 'number' ? v : null)),
-  amount: z.coerce.number().positive('Amount must be greater than 0'),
+  amount: z.coerce.number().min(0, 'Amount cannot be negative').optional().default(0),
+  total_cost: z.coerce.number().min(0).optional(),
   payment_date: z.string().trim().max(20).optional().default(''),
   due_date: z.string().trim().max(20).optional().default(''),
   status: z.enum(['Received', 'Pending']).optional().default('Received'),
