@@ -69,6 +69,7 @@ else if (windowFilter === '30days') items = items.filter((i) => i.days_remaining
             <th>Item</th>
             <th>Details</th>
             <th>Client</th>
+            <th>Client Status</th>
             <th>Category</th>
             <th>Due Date</th>
             <th>Urgency</th>
@@ -79,7 +80,7 @@ else if (windowFilter === '30days') items = items.filter((i) => i.days_remaining
         <tbody>
           {items.length === 0 ? (
             <tr>
-              <td colspan="8">No renewals or deadlines match your filter.</td>
+              <td colspan="9">No renewals or deadlines match your filter.</td>
             </tr>
           ) : (
             items.map((item) => {
@@ -95,6 +96,7 @@ else if (windowFilter === '30days') items = items.filter((i) => i.days_remaining
                   <td class="font-bold">{item.title}</td>
                   <td>{item.subtitle}</td>
                   <td>{item.client_company} ({item.client_name})</td>
+                  <td><StatusBadge label={item.client_status} /></td>
                   <td>{kindLabel}</td>
                   <td class="tabular-nums">{formatDate(item.due_date)}</td>
                   <td><StatusBadge label={u.text} tone={u.tone} /></td>

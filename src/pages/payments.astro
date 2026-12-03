@@ -181,6 +181,7 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
           <tr>
             <th>Client</th>
             <th>Contact</th>
+            <th>Status</th>
             <th class="text-right">Website / Project Due</th>
             <th class="text-right">AMC Due</th>
             <th class="text-right">Total Outstanding</th>
@@ -190,13 +191,14 @@ const totalPending = totalBillOutstanding + totalAmcOutstanding;
         <tbody>
           {clientsWithAnyDue.length === 0 ? (
             <tr>
-              <td colspan="6">All clients are settled.</td>
+              <td colspan="7">All clients are settled.</td>
             </tr>
           ) : (
             clientsWithAnyDue.map((c) => (
               <tr class="cursor-pointer" onclick={`window.location.href='/clients/${c.id}#payments'`}>
                 <td class="font-bold">{c.company}</td>
                 <td>{c.name}</td>
+                <td><StatusBadge label={c.status} /></td>
                 <td class="text-right tabular-nums">{formatCurrency(c.bill_outstanding)}</td>
                 <td class="text-right tabular-nums">{formatCurrency(c.amc_outstanding)}</td>
                 <td class="text-right tabular-nums font-bold">{formatCurrency(c.bill_outstanding + c.amc_outstanding)}</td>

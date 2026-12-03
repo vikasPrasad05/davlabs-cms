@@ -542,32 +542,32 @@ export async function listAllRenewals(): Promise<RenewalItem[]> {
     db
       .prepare(
         `
-        SELECT d.*, c.name AS client_name, c.company AS client_company
+        SELECT d.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM domains_hosting d
         JOIN clients c ON c.id = d.client_id
       `
       )
-      .all<DomainHosting & { client_name: string; client_company: string }>(),
+      .all<DomainHosting & { client_name: string; client_company: string; client_status: string }>(),
     db
       .prepare(
         `
-        SELECT a.*, c.name AS client_name, c.company AS client_company
+        SELECT a.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM amc_contracts a
         JOIN clients c ON c.id = a.client_id
         WHERE a.expiry_date != ''
       `
       )
-      .all<AmcContract & { client_name: string; client_company: string }>(),
+      .all<AmcContract & { client_name: string; client_company: string; client_status: string }>(),
     db
       .prepare(
         `
-        SELECT p.*, c.name AS client_name, c.company AS client_company
+        SELECT p.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM projects p
         JOIN clients c ON c.id = p.client_id
         WHERE p.status != 'Completed' AND p.deadline != ''
       `
       )
-      .all<Project & { client_name: string; client_company: string }>(),
+      .all<Project & { client_name: string; client_company: string; client_status: string }>(),
   ]);
 
   for (const d of domainsRes.results) {
@@ -577,6 +577,7 @@ export async function listAllRenewals(): Promise<RenewalItem[]> {
       client_id: d.client_id,
       client_name: d.client_name,
       client_company: d.client_company,
+      client_status: d.client_status,
       title: d.domain_name,
       subtitle: `${d.type} • ${d.provider || 'Provider not set'}`,
       due_date: d.expiry_date,
@@ -593,6 +594,7 @@ export async function listAllRenewals(): Promise<RenewalItem[]> {
       client_id: a.client_id,
       client_name: a.client_name,
       client_company: a.client_company,
+      client_status: a.client_status,
       title: a.plan_name,
       subtitle: `AMC Contract • ${a.status}`,
       due_date: a.expiry_date,
@@ -608,6 +610,7 @@ export async function listAllRenewals(): Promise<RenewalItem[]> {
       client_id: p.client_id,
       client_name: p.client_name,
       client_company: p.client_company,
+      client_status: p.client_status,
       title: p.name,
       subtitle: `Project Deadline • ${p.progress}% complete`,
       due_date: p.deadline,
