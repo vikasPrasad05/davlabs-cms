@@ -341,7 +341,12 @@ const isActiveView = !duesOnly && status === 'Active';
       addBtn?.addEventListener('click', openAddModal);
       closeBtn?.addEventListener('click', () => modal.close());
       cancelBtn?.addEventListener('click', () => modal.close());
-      if (openNew) openAddModal();
+      if (openNew) {
+        openAddModal();
+        const url = new URL(window.location.href);
+        url.searchParams.delete('new');
+        window.history.replaceState(null, '', url.pathname + url.search);
+      }
 
       document.querySelectorAll('.client-row').forEach((row) => {
         row.addEventListener('click', (e) => {
