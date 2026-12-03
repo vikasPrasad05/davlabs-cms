@@ -43,19 +43,7 @@ const isPendingDues = Astro.url.pathname === '/clients' && Astro.url.searchParam
         </div>
       </div>
 
-      <!-- 2. Menu Bar -->
-      <nav class="flex items-center gap-[2px] px-[2px] py-[1px] shrink-0" aria-label="Menu Bar">
-        <a href="/clients?new=1" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>F</u>ile</a>
-        <a href="/clients" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>C</u>lients</a>
-        <a href="/renewals" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>R</u>enewals</a>
-        <a href="/payments" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>P</u>ayments</a>
-        <a href="/" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white"><u>V</u>iew</a>
-        <button type="button" id="menu-alerts-btn" class="px-[6px] py-[2px] hover:bg-[#0A246A] hover:text-white cursor-pointer"><u>A</u>lerts ({alertCount})</button>
-      </nav>
-
-      <div class="win-sep-h shrink-0"></div>
-
-      <!-- 3. Toolbar (31px) -->
+      <!-- 2. Toolbar (31px) -->
       <div class="h-[31px] px-[3px] py-[2px] flex items-center gap-[3px] shrink-0 overflow-x-auto">
         <a href="/clients?new=1" class="win-toolbar-btn">New</a>
         <a href="/clients" class="win-toolbar-btn">Clients</a>
@@ -255,7 +243,6 @@ const isPendingDues = Astro.url.pathname === '/clients' && Astro.url.searchParam
       // Alerts popup toggle
       (function () {
         const btn = document.getElementById('notif-toggle');
-        const menuBtn = document.getElementById('menu-alerts-btn');
         const closeBtn = document.getElementById('close-notif-panel');
         const panel = document.getElementById('notif-panel');
         if (!panel) return;
@@ -264,10 +251,9 @@ const isPendingDues = Astro.url.pathname === '/clients' && Astro.url.searchParam
           panel.classList.toggle('hidden');
         };
         btn?.addEventListener('click', toggle);
-        menuBtn?.addEventListener('click', toggle);
         closeBtn?.addEventListener('click', () => panel.classList.add('hidden'));
         document.addEventListener('click', (e) => {
-          if (!panel.contains(e.target) && e.target !== btn && e.target !== menuBtn) {
+          if (!panel.contains(e.target) && e.target !== btn) {
             panel.classList.add('hidden');
           }
         });
