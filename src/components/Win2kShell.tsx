@@ -198,15 +198,6 @@ export function Win2kShell({
           </button>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
           <Link to="/" className="win-toolbar-btn">Home</Link>
-          <div className="flex-1"></div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="win-toolbar-btn"
-            title="Sign out or switch company"
-          >
-            Logout
-          </button>
         </div>
 
         <div className="win-sep-h shrink-0"></div>
@@ -375,6 +366,14 @@ export function Win2kShell({
           <div className="win-status-panel h-full px-[8px] flex items-center shrink-0 tabular-nums">
             {today}
           </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="win-btn h-full px-[10px] flex items-center shrink-0"
+            title="Sign out or switch company"
+          >
+            Logout
+          </button>
         </footer>
       </div>
     </div>
