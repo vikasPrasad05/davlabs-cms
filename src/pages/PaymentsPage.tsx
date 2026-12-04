@@ -22,6 +22,8 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [pending, setPending] = useState<Payment[]>([]);
   const [dueAmcs, setDueAmcs] = useState<DueAmc[]>([]);
+  const [totalExpenses, setTotalExpenses] = useState(0);
+  const [netProfit, setNetProfit] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -44,11 +46,15 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
         payments: Payment[];
         pending: Payment[];
         dueAmcs: DueAmc[];
+        totalExpenses: number;
+        netProfit: number;
       }>('/api/payments');
       setClients(data.clients);
       setPayments(data.payments);
       setPending(data.pending);
       setDueAmcs(data.dueAmcs.filter((a) => a.status === 'Expired'));
+      setTotalExpenses(Number(data.totalExpenses ?? 0));
+      setNetProfit(Number(data.netProfit ?? 0));
     } catch (err) {
       onStatus((err as Error).message, true);
     } finally {
@@ -168,6 +174,15 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
           </div>
           <div className="win-status-panel px-[8px] py-[3px]">
             AMC Due: <strong className="tabular-nums">{formatCurrency(totalAmcOutstanding)}</strong>
+          </div>
+          <Link to="/expenses" className="win-status-panel px-[8px] py-[3px] hover:underline">
+            Expenses: <strong className="tabular-nums text-[#800000]">{formatCurrency(totalExpenses)}</strong>
+          </Link>
+          <div className="win-status-panel px-[8px] py-[3px]">
+            Net Profit:{' '}
+            <strong className={`tabular-nums ${netProfit >= 0 ? 'text-[#008000]' : 'text-[#800000]'}`}>
+              {formatCurrency(netProfit)}
+            </strong>
           </div>
         </div>
 

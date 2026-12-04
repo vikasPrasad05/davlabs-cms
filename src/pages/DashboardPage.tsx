@@ -13,6 +13,8 @@ interface DashboardSummary {
   activeProjects: number;
   totalProjectCost: number;
   totalReceived: number;
+  totalExpenses: number;
+  netProfit: number;
   totalPendingDues: number;
   urgentRenewals: RenewalItem[];
   urgentRenewalsCount: number;
@@ -88,7 +90,7 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
 
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-[8px] mb-[8px]">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-[8px] mb-[8px]">
         <Link to="/clients" className="win-groupbox block">
           <div className="font-bold">Total Clients</div>
           <div className="mt-[3px] flex items-baseline justify-between">
@@ -110,6 +112,20 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
           <div className="mt-[3px] flex items-baseline justify-between">
             <span className="font-bold tabular-nums">{formatCurrency(summary.totalPendingDues)}</span>
             <span className="tabular-nums">Rec: {formatCurrency(summary.totalReceived)}</span>
+          </div>
+        </Link>
+
+        <Link to="/expenses" className="win-groupbox block">
+          <div className="font-bold">Net Profit</div>
+          <div className="mt-[3px] flex items-baseline justify-between">
+            <span
+              className={`font-bold tabular-nums ${
+                summary.netProfit >= 0 ? 'text-[#008000]' : 'text-[#800000]'
+              }`}
+            >
+              {formatCurrency(summary.netProfit)}
+            </span>
+            <span className="tabular-nums text-[#800000]">Exp: {formatCurrency(summary.totalExpenses)}</span>
           </div>
         </Link>
 

@@ -7,6 +7,7 @@ import {
   amcSchema,
   clientSchema,
   domainSchema,
+  expenseSchema,
   paymentSchema,
   projectSchema,
   reminderSchema,
@@ -17,6 +18,7 @@ import {
   ensureSeeded,
   getClientProfile,
   getDashboardSummary,
+  listAllExpenses,
   listAllPayments,
   listAllRenewals,
   listClientsWithStats,
@@ -576,13 +578,17 @@ async function syncClientTotalCost(db: D1Database, companyId: number, clientId: 
 app.get('/api/payments', async (c) => {
   const companyId = c.get('authUser').company_id;
   const db = c.env.DB;
-  const [clients, payments, pending, dueAmcs] = await Promise.all([
+  const [clients, payments, pending, dueAmcs, expenses] = await Promise.all([
     listClientsWithStats(db, companyId),
     listAllPayments(db, companyId),
     listPendingPayments(db, companyId),
     listDueAmcContracts(db, companyId),
+    listAllExpenses(db, companyId),
   ]);
-  return c.json({ clients, payments, pending, dueAmcs });
+  const totalReceived = payments.filter((p) => p.status === 'Received').reduce((sum, p) => sum + p.amount, 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const netProfit = totalReceived - totalExpenses;
+  return c.json({ clients, payments, pending, dueAmcs, totalExpenses, netProfit });
 });
 
 app.post('/api/payments', async (c) => {
@@ -660,6 +666,67 @@ app.delete('/api/payments/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const res = await c.env.DB.prepare('DELETE FROM payments WHERE id = ? AND company_id = ?').bind(id, companyId).run();
   if (res.meta.changes === 0) return c.json({ error: 'Payment not found' }, 404);
+  return c.json({ ok: true });
+});
+
+// Expenses
+app.get('/api/expenses', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const db = c.env.DB;
+  const [expenses, clients, payments] = await Promise.all([
+    listAllExpenses(db, companyId),
+    listClientsWithStats(db, companyId),
+    listAllPayments(db, companyId),
+  ]);
+  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const totalReceived = payments.filter((p) => p.status === 'Received').reduce((sum, p) => sum + p.amount, 0);
+  const netProfit = totalReceived - totalExpenses;
+  return c.json({ expenses, clients, summary: { totalExpenses, totalReceived, netProfit } });
+});
+
+app.post('/api/expenses', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const body = await c.req.json();
+  const parsed = expenseSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid expense' }, 400);
+  const d = parsed.data;
+  const expDate = d.expense_date || todayIso();
+  const db = c.env.DB;
+  const res = await db
+    .prepare('INSERT INTO expenses (company_id, client_id, project_id, category, title, amount, expense_date, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(companyId, d.client_id, d.project_id, d.category, d.title, d.amount, expDate, d.notes)
+    .run();
+  if (d.client_id) {
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ? AND company_id = ?").bind(d.client_id, companyId).run();
+  }
+  return c.json({ id: Number(res.meta.last_row_id) }, 201);
+});
+
+app.patch('/api/expenses/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const body = await c.req.json();
+  const parsed = expenseSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid expense' }, 400);
+  const d = parsed.data;
+  const expDate = d.expense_date || todayIso();
+  const db = c.env.DB;
+  const res = await db
+    .prepare('UPDATE expenses SET client_id = ?, project_id = ?, category = ?, title = ?, amount = ?, expense_date = ?, notes = ? WHERE id = ? AND company_id = ?')
+    .bind(d.client_id, d.project_id, d.category, d.title, d.amount, expDate, d.notes, id, companyId)
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Expense not found' }, 404);
+  if (d.client_id) {
+    await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ? AND company_id = ?").bind(d.client_id, companyId).run();
+  }
+  return c.json({ ok: true });
+});
+
+app.delete('/api/expenses/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const res = await c.env.DB.prepare('DELETE FROM expenses WHERE id = ? AND company_id = ?').bind(id, companyId).run();
+  if (res.meta.changes === 0) return c.json({ error: 'Expense not found' }, 404);
   return c.json({ ok: true });
 });
 

@@ -72,6 +72,7 @@ const DATA_TABLES = [
   'domains_hosting',
   'payments',
   'reminders',
+  'expenses',
 ];
 
 export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promise<void> {
@@ -109,6 +110,39 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
           expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS reminders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          company_id INTEGER NOT NULL DEFAULT 1,
+          client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          due_date TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'Normal',
+          is_done INTEGER NOT NULL DEFAULT 0,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS expenses (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          company_id INTEGER NOT NULL DEFAULT 1,
+          client_id INTEGER REFERENCES clients(id) ON DELETE CASCADE,
+          project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+          category TEXT NOT NULL DEFAULT 'Other',
+          title TEXT NOT NULL,
+          amount REAL NOT NULL DEFAULT 0,
+          expense_date TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )`
       )

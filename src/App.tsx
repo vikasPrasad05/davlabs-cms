@@ -6,6 +6,7 @@ import type { AuthUser, Reminder, RenewalItem } from './lib/types';
 import { ClientProfilePage } from './pages/ClientProfilePage';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { ExpensesPage } from './pages/ExpensesPage';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { RenewalsPage } from './pages/RenewalsPage';
@@ -77,14 +78,16 @@ export function App() {
     );
   }
 
-  const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' =
+  const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' =
     location.pathname.startsWith('/clients')
       ? 'clients'
       : location.pathname.startsWith('/renewals')
         ? 'renewals'
         : location.pathname.startsWith('/payments')
           ? 'payments'
-          : 'dashboard';
+          : location.pathname.startsWith('/expenses')
+            ? 'expenses'
+            : 'dashboard';
 
   const pageTitle =
     activeNav === 'dashboard'
@@ -93,9 +96,11 @@ export function App() {
         ? 'Renewals & Deadlines'
         : activeNav === 'payments'
           ? 'Payments & Outstanding'
-          : /^\/clients\/\d+/.test(location.pathname)
-            ? profileTitle
-            : 'Clients';
+          : activeNav === 'expenses'
+            ? 'Expenses & Net Profit'
+            : /^\/clients\/\d+/.test(location.pathname)
+              ? profileTitle
+              : 'Clients';
 
   return (
     <Win2kShell
@@ -140,6 +145,10 @@ export function App() {
         <Route
           path="/payments"
           element={<PaymentsPage onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/expenses"
+          element={<ExpensesPage onStatus={setStatus} refreshKey={refreshKey} />}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

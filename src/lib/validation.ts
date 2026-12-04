@@ -88,6 +88,22 @@ export const reminderSchema = z.object({
   notes: z.string().trim().max(1000).optional().default(''),
 });
 
+export const expenseSchema = z.object({
+  client_id: z
+    .union([z.coerce.number().int().positive(), z.literal(''), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => (typeof v === 'number' ? v : null)),
+  project_id: z
+    .union([z.coerce.number().int().positive(), z.literal(''), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => (typeof v === 'number' ? v : null)),
+  category: z.enum(['Domain', 'Hosting', 'Project Cost', 'Tools/License', 'Other']).default('Other'),
+  title: z.string().trim().min(1, 'Expense title is required').max(200),
+  amount: z.coerce.number().positive('Expense amount must be greater than 0'),
+  expense_date: z.string().trim().max(20).optional().default(''),
+  notes: z.string().trim().max(1000).optional().default(''),
+});
+
 export function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,

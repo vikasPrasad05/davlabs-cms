@@ -4,6 +4,7 @@ import type {
   Client,
   ClientWithStats,
   DomainHosting,
+  Expense,
   Payment,
   Project,
   Reminder,
@@ -394,6 +395,7 @@ export async function listClientsWithStats(
   type ClientRow = Client & {
     total_project_cost: number;
     amount_received: number;
+    total_expenses: number;
     amc_outstanding: number;
     active_projects_count: number;
     amc_status: string | null;
@@ -412,6 +414,7 @@ export async function listClientsWithStats(
           COALESCE((SELECT SUM(pay.amount) FROM payments pay WHERE pay.client_id = c.id AND pay.is_standalone_due = 1 AND pay.reference NOT LIKE 'AMC-%'), 0)
         ) AS total_project_cost,
         COALESCE((SELECT SUM(pay.amount) FROM payments pay WHERE pay.client_id = c.id AND pay.status = 'Received' AND pay.reference NOT LIKE 'AMC-%'), 0) AS amount_received,
+        COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.client_id = c.id AND e.company_id = c.company_id), 0) AS total_expenses,
         (
           COALESCE((SELECT SUM(pay.amount) FROM payments pay WHERE pay.client_id = c.id AND pay.status = 'Pending' AND pay.reference LIKE 'AMC-%'), 0) +
           COALESCE((SELECT SUM(a.annual_fee) FROM amc_contracts a WHERE a.client_id = c.id AND a.status = 'Expired'), 0)
@@ -431,6 +434,8 @@ export async function listClientsWithStats(
 
   let results: ClientWithStats[] = rows.map((r) => {
     const billOutstanding = Math.max(0, r.total_project_cost - r.amount_received);
+    const totalExpenses = Number(r.total_expenses ?? 0);
+    const netProfit = Number(r.amount_received ?? 0) - totalExpenses;
     const amcOutstanding = r.amc_outstanding ?? 0;
     const pending = billOutstanding + amcOutstanding;
     let nextDate: string | null = r.next_domain_expiry;
@@ -443,6 +448,8 @@ export async function listClientsWithStats(
 
     return {
       ...r,
+      total_expenses: totalExpenses,
+      net_profit: netProfit,
       bill_outstanding: billOutstanding,
       amc_outstanding: amcOutstanding,
       pending_dues: pending,
@@ -486,7 +493,7 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
   const client = all.find((c) => c.id === id);
   if (!client) return null;
 
-  const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes] = await Promise.all([
+  const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes, expensesRes] = await Promise.all([
     db.prepare('SELECT * FROM projects WHERE client_id = ? AND company_id = ? ORDER BY deadline ASC, id DESC').bind(id, companyId).all<Project>(),
     db.prepare('SELECT * FROM service_history WHERE client_id = ? AND company_id = ? ORDER BY service_date DESC, id DESC').bind(id, companyId).all<ServiceRecord>(),
     db.prepare('SELECT * FROM amc_contracts WHERE client_id = ? AND company_id = ? ORDER BY expiry_date DESC, id DESC').bind(id, companyId).all<AmcContract>(),
@@ -504,6 +511,18 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
       .bind(id, companyId)
       .all<Payment>(),
     db.prepare('SELECT * FROM reminders WHERE client_id = ? AND company_id = ? ORDER BY is_done ASC, due_date ASC, id DESC').bind(id, companyId).all<Reminder>(),
+    db
+      .prepare(
+        `
+        SELECT e.*, p.name AS project_name
+        FROM expenses e
+        LEFT JOIN projects p ON p.id = e.project_id
+        WHERE e.client_id = ? AND e.company_id = ?
+        ORDER BY e.expense_date DESC, e.id DESC
+      `
+      )
+      .bind(id, companyId)
+      .all<Expense>(),
   ]);
 
   return {
@@ -514,6 +533,7 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
     domains: domainsRes.results,
     payments: paymentsRes.results,
     reminders: remindersRes.results,
+    expenses: expensesRes.results,
   };
 }
 
@@ -683,12 +703,31 @@ export async function listReminders(db: D1Database, companyId: number, includeDo
   return results;
 }
 
+export async function listAllExpenses(db: D1Database, companyId: number): Promise<Expense[]> {
+  await ensureSeeded(db);
+  const { results } = await db
+    .prepare(
+      `
+      SELECT e.*, c.name AS client_name, c.company AS client_company, p.name AS project_name
+      FROM expenses e
+      LEFT JOIN clients c ON c.id = e.client_id
+      LEFT JOIN projects p ON p.id = e.project_id
+      WHERE e.company_id = ?
+      ORDER BY e.expense_date DESC, e.id DESC
+    `
+    )
+    .bind(companyId)
+    .all<Expense>();
+  return results;
+}
+
 export async function getDashboardSummary(db: D1Database, companyId: number) {
-  const [clients, renewals, reminders, payments] = await Promise.all([
+  const [clients, renewals, reminders, payments, expenses] = await Promise.all([
     listClientsWithStats(db, companyId),
     listAllRenewals(db, companyId),
     listReminders(db, companyId, false),
     listAllPayments(db, companyId),
+    listAllExpenses(db, companyId),
   ]);
 
   const totalClients = clients.length;
@@ -696,6 +735,8 @@ export async function getDashboardSummary(db: D1Database, companyId: number) {
   const activeProjects = clients.reduce((sum, c) => sum + c.active_projects_count, 0);
   const totalProjectCost = clients.reduce((sum, c) => sum + c.total_project_cost, 0);
   const totalReceived = payments.filter((p) => p.status === 'Received').reduce((sum, p) => sum + p.amount, 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const netProfit = totalReceived - totalExpenses;
   const totalPendingDues = clients.reduce((sum, c) => sum + c.pending_dues, 0);
 
   const urgentRenewals = renewals.filter((r) => r.days_remaining <= 30);
@@ -706,6 +747,8 @@ export async function getDashboardSummary(db: D1Database, companyId: number) {
     activeProjects,
     totalProjectCost,
     totalReceived,
+    totalExpenses,
+    netProfit,
     totalPendingDues,
     urgentRenewals: urgentRenewals.slice(0, 6),
     urgentRenewalsCount: urgentRenewals.length,
@@ -713,6 +756,7 @@ export async function getDashboardSummary(db: D1Database, companyId: number) {
     openRemindersCount: reminders.length,
     recentPayments: payments.filter((p) => p.status === 'Received').slice(0, 5),
     clientsWithDues: clients.filter((c) => c.pending_dues > 0).slice(0, 5),
+    recentExpenses: expenses.slice(0, 5),
   };
 }
 

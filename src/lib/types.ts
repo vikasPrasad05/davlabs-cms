@@ -6,6 +6,7 @@ export type AssetType = 'Domain' | 'Hosting' | 'Domain & Hosting' | 'SSL / Email
 export type PaymentMethod = 'UPI' | 'Bank Transfer' | 'Card' | 'Cash' | 'Cheque' | 'Other';
 export type PaymentStatus = 'Received' | 'Pending';
 export type ReminderPriority = 'Normal' | 'High';
+export type ExpenseCategory = 'Domain' | 'Hosting' | 'Project Cost' | 'Tools/License' | 'Other';
 
 export interface Client {
   id: number;
@@ -25,6 +26,8 @@ export interface Client {
 export interface ClientWithStats extends Client {
   total_project_cost: number;
   amount_received: number;
+  total_expenses: number;
+  net_profit: number;
   bill_outstanding: number;
   amc_outstanding: number;
   pending_dues: number;
@@ -139,6 +142,21 @@ export interface AuthUser {
   company_id: number;
   company_name: string;
   company_code: string;
+}
+
+export interface Expense {
+  id: number;
+  client_id: number | null;
+  client_name?: string | null;
+  client_company?: string | null;
+  project_id: number | null;
+  project_name?: string | null;
+  category: ExpenseCategory;
+  title: string;
+  amount: number;
+  expense_date: string;
+  notes: string;
+  created_at: string;
 }
 
 

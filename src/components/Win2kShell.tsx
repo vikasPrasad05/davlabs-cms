@@ -12,7 +12,7 @@ interface AlertsSummary {
 
 interface Win2kShellProps {
   title: string;
-  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments';
+  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses';
   statusText: string;
   statusError?: boolean;
   alerts?: AlertsSummary;
@@ -178,6 +178,7 @@ export function Win2kShell({
           <Link to="/clients" className="win-toolbar-btn">Clients</Link>
           <Link to="/renewals" className="win-toolbar-btn">Renewals</Link>
           <Link to="/payments" className="win-toolbar-btn">Payments</Link>
+          <Link to="/expenses" className="win-toolbar-btn">Expenses</Link>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
           <button
             type="button"
@@ -324,6 +325,15 @@ export function Win2kShell({
                   >
                     <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
                     <span>Payments &amp; Bills</span>
+                  </Link>
+                  <Link
+                    to="/expenses"
+                    className={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                      activeNav === 'expenses' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                    }`}
+                  >
+                    <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                    <span>Expenses</span>
                   </Link>
                 </div>
               </div>

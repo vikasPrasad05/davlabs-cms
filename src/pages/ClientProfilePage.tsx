@@ -8,6 +8,8 @@ import type {
   AmcContract,
   ClientWithStats,
   DomainHosting,
+  Expense,
+  ExpenseCategory,
   Payment,
   Project,
   Reminder,
@@ -22,9 +24,10 @@ interface ProfileData {
   domains: DomainHosting[];
   payments: Payment[];
   reminders: Reminder[];
+  expenses: Expense[];
 }
 
-type TabKey = 'projects' | 'services' | 'amc' | 'domains' | 'payments' | 'reminders';
+type TabKey = 'projects' | 'services' | 'amc' | 'domains' | 'payments' | 'expenses' | 'reminders';
 
 interface ClientProfilePageProps {
   onStatus: (msg: string, isErr?: boolean) => void;
@@ -64,6 +67,9 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
   const [remOpen, setRemOpen] = useState(false);
   const [remForm, setRemForm] = useState({ title: '', due_date: today, priority: 'Normal', notes: '' });
 
+  const [expOpen, setExpOpen] = useState(false);
+  const [expForm, setExpForm] = useState({ id: '', category: 'Domain' as ExpenseCategory, title: '', amount: '', expense_date: today, notes: '' });
+
   async function load() {
     if (!id) return;
     try {
@@ -81,7 +87,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
 
   useEffect(() => {
     const h = location.hash.replace('#', '') as TabKey;
-    if (['projects', 'services', 'amc', 'domains', 'payments', 'reminders'].includes(h)) {
+    if (['projects', 'services', 'amc', 'domains', 'payments', 'expenses', 'reminders'].includes(h)) {
       setActiveTab(h);
     }
   }, [location.hash]);
@@ -95,7 +101,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
     return <div className="win-groupbox">Loading client profile...</div>;
   }
 
-  const { client, projects, services, amcs, domains, payments, reminders } = profile;
+  const { client, projects, services, amcs, domains, payments, reminders, expenses } = profile;
   const baseReceived = payForm.id ? Math.max(0, client.amount_received - editingPayOrigAmt) : client.amount_received;
   const livePending = Math.max(0, Number(payForm.total_cost || 0) - (baseReceived + Number(payForm.amount || 0)));
 
@@ -225,6 +231,32 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
     }
   }
 
+  async function submitExpense(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        client_id: client.id,
+        project_id: null,
+        category: expForm.category,
+        title: expForm.title.trim(),
+        amount: Number(expForm.amount),
+        expense_date: expForm.expense_date || today,
+        notes: expForm.notes.trim(),
+      };
+      if (expForm.id) {
+        await apiRequest(`/api/expenses/${expForm.id}`, 'PATCH', payload);
+        onStatus('Expense updated.');
+      } else {
+        await apiRequest('/api/expenses', 'POST', payload);
+        onStatus('Expense recorded.');
+      }
+      setExpOpen(false);
+      await load();
+    } catch (err) {
+      onStatus((err as Error).message, true);
+    }
+  }
+
   async function toggleReminder(remId: number, checked: boolean) {
     try {
       await apiRequest(`/api/reminders/${remId}`, 'PATCH', { is_done: checked ? 1 : 0 });
@@ -321,6 +353,16 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
               <span>Pending Dues:</span>
               <span className="tabular-nums">{client.pending_dues > 0 ? formatCurrency(client.pending_dues) : 'Settled'}</span>
             </div>
+            <div className="flex justify-between">
+              <span>Total Expenses:</span>
+              <span className="tabular-nums font-bold text-[#800000]">{formatCurrency(client.total_expenses)}</span>
+            </div>
+            <div className="flex justify-between font-bold">
+              <span>Net Profit:</span>
+              <span className={`tabular-nums ${client.net_profit >= 0 ? 'text-[#008000]' : 'text-[#800000]'}`}>
+                {formatCurrency(client.net_profit)}
+              </span>
+            </div>
           </div>
           <div className="flex justify-end">
             <button type="button" onClick={openAddPayment} className="win-btn win-btn-default">
@@ -346,6 +388,9 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         </button>
         <button type="button" onClick={() => switchTab('payments')} className={`win-tab ${activeTab === 'payments' ? 'win-tab-active' : ''}`}>
           Payments ({payments.length})
+        </button>
+        <button type="button" onClick={() => switchTab('expenses')} className={`win-tab ${activeTab === 'expenses' ? 'win-tab-active' : ''}`}>
+          Expenses ({expenses.length})
         </button>
         <button type="button" onClick={() => switchTab('reminders')} className={`win-tab ${activeTab === 'reminders' ? 'win-tab-active' : ''}`}>
           Reminders ({reminders.filter((r) => !r.is_done).length})
@@ -777,6 +822,82 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
             </div>
           </section>
         )}
+
+        {activeTab === 'expenses' && (
+          <section className="space-y-[6px]">
+            <div className="flex items-center justify-between">
+              <span className="font-bold">
+                Client Expenses ({formatCurrency(client.total_expenses)}) • Net Profit:{' '}
+                <span className={client.net_profit >= 0 ? 'text-[#008000]' : 'text-[#800000]'}>
+                  {formatCurrency(client.net_profit)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setExpForm({ id: '', category: 'Domain', title: '', amount: '', expense_date: today, notes: '' });
+                  setExpOpen(true);
+                }}
+                className="win-btn win-btn-sm"
+              >
+                Add Expense...
+              </button>
+            </div>
+            <div className="win-grid-wrap">
+              <table className="win-grid">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Category</th>
+                    <th>Title</th>
+                    <th className="text-right">Amount</th>
+                    <th>Notes</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenses.length === 0 ? (
+                    <tr><td colSpan={6}>No expenses recorded for this client yet.</td></tr>
+                  ) : (
+                    expenses.map((exp) => (
+                      <tr key={exp.id}>
+                        <td className="tabular-nums">{formatDate(exp.expense_date)}</td>
+                        <td>{exp.category}</td>
+                        <td className="font-bold">{exp.title}</td>
+                        <td className="text-right tabular-nums font-bold text-[#800000]">{formatCurrency(exp.amount)}</td>
+                        <td>{exp.notes || '—'}</td>
+                        <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
+                          <div className="inline-flex items-center justify-end gap-[6px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpForm({
+                                  id: String(exp.id),
+                                  category: exp.category,
+                                  title: exp.title,
+                                  amount: String(exp.amount),
+                                  expense_date: exp.expense_date || today,
+                                  notes: exp.notes || '',
+                                });
+                                setExpOpen(true);
+                              }}
+                              className="win-btn win-btn-sm"
+                            >
+                              Edit
+                            </button>
+                            <button type="button" onClick={() => deleteItem(`/api/expenses/${exp.id}`, exp.title)} className="win-btn win-btn-sm">
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Dialogs */}
@@ -942,6 +1063,29 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           <div className="flex justify-end gap-[6px] pt-[8px]">
             <button type="submit" className="win-btn win-btn-default">OK</button>
             <button type="button" onClick={() => setRemOpen(false)} className="win-btn">Cancel</button>
+          </div>
+        </form>
+      </WinDialog>
+
+      <WinDialog open={expOpen} onClose={() => setExpOpen(false)} title={expForm.id ? 'Edit Client Expense' : 'Add Client Expense'} maxWidth="max-w-[420px]">
+        <form onSubmit={submitExpense} className="p-[8px] space-y-[5px]">
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="ce-cat" className="w-[96px] shrink-0">Category *:</label>
+            <select id="ce-cat" value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value as ExpenseCategory })} className="win-input flex-1">
+              <option value="Domain">Domain</option>
+              <option value="Hosting">Hosting</option>
+              <option value="Project Cost">Project Cost</option>
+              <option value="Tools/License">Tools/License</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-[6px]"><label htmlFor="ce-title" className="w-[96px] shrink-0">Title *:</label><input id="ce-title" type="text" required value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className="win-input flex-1" placeholder="e.g. Hostinger Renewal" /></div>
+          <div className="flex items-center gap-[6px]"><label htmlFor="ce-amt" className="w-[96px] shrink-0">Amount (INR) *:</label><input id="ce-amt" type="number" min="1" step="0.01" required value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className="win-input flex-1 text-right" /></div>
+          <div className="flex items-center gap-[6px]"><label htmlFor="ce-date" className="w-[96px] shrink-0">Date:</label><input id="ce-date" type="date" value={expForm.expense_date} onChange={(e) => setExpForm({ ...expForm, expense_date: e.target.value })} className="win-input flex-1" /></div>
+          <div className="flex items-center gap-[6px]"><label htmlFor="ce-notes" className="w-[96px] shrink-0">Notes:</label><input id="ce-notes" type="text" value={expForm.notes} onChange={(e) => setExpForm({ ...expForm, notes: e.target.value })} className="win-input flex-1" /></div>
+          <div className="flex justify-end gap-[6px] pt-[8px]">
+            <button type="submit" className="win-btn win-btn-default">OK</button>
+            <button type="button" onClick={() => setExpOpen(false)} className="win-btn">Cancel</button>
           </div>
         </form>
       </WinDialog>
