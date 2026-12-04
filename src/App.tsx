@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Win2kShell } from './components/Win2kShell';
 import { apiRequest } from './lib/api';
-import type { Reminder, RenewalItem } from './lib/types';
+import type { AuthUser, Reminder, RenewalItem } from './lib/types';
 import { ClientProfilePage } from './pages/ClientProfilePage';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { RenewalsPage } from './pages/RenewalsPage';
 
@@ -18,6 +19,8 @@ interface AlertsState {
 
 export function App() {
   const location = useLocation();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [statusText, setStatusText] = useState('Ready');
   const [statusError, setStatusError] = useState(false);
   const [alerts, setAlerts] = useState<AlertsState | undefined>(undefined);
@@ -30,10 +33,49 @@ export function App() {
   }
 
   useEffect(() => {
+    apiRequest<{ user: AuthUser | null }>('/api/auth/me')
+      .then((d) => setUser(d.user))
+      .catch(() => setUser(null))
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
     apiRequest<{ summary: AlertsState }>('/api/dashboard')
       .then((d) => setAlerts(d.summary))
       .catch(() => {});
-  }, [refreshKey]);
+  }, [refreshKey, user]);
+
+  async function handleLogout() {
+    try {
+      await apiRequest('/api/auth/logout', 'POST');
+    } catch {
+      // ignore network errors on logout
+    }
+    setUser(null);
+    setAlerts(undefined);
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen w-full bg-[#3A6EA5] flex items-center justify-center">
+        <div className="win-raised px-[18px] py-[10px] font-bold text-[12px]">
+          Loading DAVLABS ERP...
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginPage
+        onSuccess={(u) => {
+          setUser(u);
+          setRefreshKey((k) => k + 1);
+        }}
+      />
+    );
+  }
 
   const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' =
     location.pathname.startsWith('/clients')
@@ -62,6 +104,8 @@ export function App() {
       statusText={statusText}
       statusError={statusError}
       alerts={alerts}
+      user={user}
+      onLogout={handleLogout}
       onRefresh={() => setRefreshKey((k) => k + 1)}
     >
       <Routes>

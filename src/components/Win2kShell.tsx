@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { formatDate, todayIso, urgencyLabel } from '../lib/format';
-import type { Reminder, RenewalItem } from '../lib/types';
+import type { AuthUser, Reminder, RenewalItem } from '../lib/types';
 
 interface AlertsSummary {
   urgentRenewals: RenewalItem[];
@@ -16,6 +16,8 @@ interface Win2kShellProps {
   statusText: string;
   statusError?: boolean;
   alerts?: AlertsSummary;
+  user: AuthUser;
+  onLogout: () => void;
   onRefresh?: () => void;
   children: ReactNode;
 }
@@ -26,6 +28,8 @@ export function Win2kShell({
   statusText,
   statusError = false,
   alerts,
+  user,
+  onLogout,
   onRefresh,
   children,
 }: Win2kShellProps) {
@@ -159,7 +163,7 @@ export function Win2kShell({
             <span className="w-[12px] h-[12px] bg-[#FFFFFF] text-[#0A246A] font-bold text-[8px] flex items-center justify-center shrink-0">
               D
             </span>
-            <span className="truncate">DAVLABS SOLUTIONS — Client Management Suite</span>
+            <span className="truncate">{user.company_name} — Client Management Suite</span>
           </div>
           <div className="flex items-center gap-[2px] shrink-0">
             <button type="button" className="win-title-btn" aria-label="Minimize window">_</button>
@@ -194,6 +198,15 @@ export function Win2kShell({
           </button>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
           <Link to="/" className="win-toolbar-btn">Home</Link>
+          <div className="flex-1"></div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="win-toolbar-btn"
+            title="Sign out or switch company"
+          >
+            Logout ({user.username})
+          </button>
         </div>
 
         <div className="win-sep-h shrink-0"></div>
@@ -354,10 +367,10 @@ export function Win2kShell({
             {statusText}
           </div>
           <div className="win-status-panel h-full px-[8px] flex items-center shrink-0 hidden sm:flex">
-            User: Admin
+            User: {user.username}
           </div>
           <div className="win-status-panel h-full px-[8px] flex items-center shrink-0 hidden sm:flex">
-            DAVLABS
+            {user.company_name}
           </div>
           <div className="win-status-panel h-full px-[8px] flex items-center shrink-0 tabular-nums">
             {today}

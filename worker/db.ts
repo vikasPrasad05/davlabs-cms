@@ -336,21 +336,21 @@ function nextAmcCycle(startStr: string, expiryStr: string): { nextStart: string;
   return { nextStart: expiryStr, nextExpiry: addDaysToIso(expiryStr, days) };
 }
 
-export async function processAutoRenewAmcs(db: D1Database): Promise<void> {
+export async function processAutoRenewAmcs(db: D1Database, companyId: number): Promise<void> {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const { results: activeAmcs } = await db
-    .prepare("SELECT * FROM amc_contracts WHERE status = 'Active' AND expiry_date != '' AND expiry_date <= ?")
-    .bind(today)
+    .prepare("SELECT * FROM amc_contracts WHERE company_id = ? AND status = 'Active' AND expiry_date != '' AND expiry_date <= ?")
+    .bind(companyId, today)
     .all<AmcContract>();
 
-  const checkExisting = db.prepare('SELECT id FROM payments WHERE reference = ? LIMIT 1');
+  const checkExisting = db.prepare('SELECT id FROM payments WHERE company_id = ? AND reference = ? LIMIT 1');
   const insertDue = db.prepare(`
-    INSERT INTO payments (client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
-    VALUES (?, NULL, ?, '', ?, 'Pending', 1, 'Bank Transfer', ?, ?)
+    INSERT INTO payments (company_id, client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+    VALUES (?, ?, NULL, ?, '', ?, 'Pending', 1, 'Bank Transfer', ?, ?)
   `);
-  const updateAmc = db.prepare('UPDATE amc_contracts SET start_date = ?, expiry_date = ? WHERE id = ?');
+  const updateAmc = db.prepare('UPDATE amc_contracts SET start_date = ?, expiry_date = ? WHERE id = ? AND company_id = ?');
 
   for (const amc of activeAmcs) {
     let curStart = amc.start_date;
@@ -360,11 +360,12 @@ export async function processAutoRenewAmcs(db: D1Database): Promise<void> {
     while (curExpiry && curExpiry <= today && guard < 36) {
       guard += 1;
       const refKey = `AMC-${amc.id}-${curExpiry}`;
-      const existing = await checkExisting.bind(refKey).first();
+      const existing = await checkExisting.bind(companyId, refKey).first();
       if (amc.annual_fee > 0 && !existing) {
         const periodLabel = curStart ? `${curStart} to ${curExpiry}` : `ended ${curExpiry}`;
         await insertDue
           .bind(
+            companyId,
             amc.client_id,
             amc.annual_fee,
             curExpiry,
@@ -378,16 +379,17 @@ export async function processAutoRenewAmcs(db: D1Database): Promise<void> {
       curExpiry = next.nextExpiry;
     }
 
-    await updateAmc.bind(curStart, curExpiry, amc.id).run();
+    await updateAmc.bind(curStart, curExpiry, amc.id, companyId).run();
   }
 }
 
 export async function listClientsWithStats(
   db: D1Database,
+  companyId: number,
   filters?: { q?: string; status?: string; amc?: string; duesOnly?: boolean }
 ): Promise<ClientWithStats[]> {
   await ensureSeeded(db);
-  await processAutoRenewAmcs(db);
+  await processAutoRenewAmcs(db, companyId);
 
   type ClientRow = Client & {
     total_project_cost: number;
@@ -420,9 +422,11 @@ export async function listClientsWithStats(
         (SELECT d.expiry_date FROM domains_hosting d WHERE d.client_id = c.id ORDER BY d.expiry_date ASC LIMIT 1) AS next_domain_expiry,
         (SELECT d.domain_name FROM domains_hosting d WHERE d.client_id = c.id ORDER BY d.expiry_date ASC LIMIT 1) AS next_domain_name
       FROM clients c
+      WHERE c.company_id = ?
       ORDER BY c.updated_at DESC, c.id DESC
     `
     )
+    .bind(companyId)
     .all<ClientRow>();
 
   let results: ClientWithStats[] = rows.map((r) => {
@@ -477,29 +481,29 @@ export async function listClientsWithStats(
   return results;
 }
 
-export async function getClientProfile(db: D1Database, id: number) {
-  const all = await listClientsWithStats(db);
+export async function getClientProfile(db: D1Database, companyId: number, id: number) {
+  const all = await listClientsWithStats(db, companyId);
   const client = all.find((c) => c.id === id);
   if (!client) return null;
 
   const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes] = await Promise.all([
-    db.prepare('SELECT * FROM projects WHERE client_id = ? ORDER BY deadline ASC, id DESC').bind(id).all<Project>(),
-    db.prepare('SELECT * FROM service_history WHERE client_id = ? ORDER BY service_date DESC, id DESC').bind(id).all<ServiceRecord>(),
-    db.prepare('SELECT * FROM amc_contracts WHERE client_id = ? ORDER BY expiry_date DESC, id DESC').bind(id).all<AmcContract>(),
-    db.prepare('SELECT * FROM domains_hosting WHERE client_id = ? ORDER BY expiry_date ASC, id DESC').bind(id).all<DomainHosting>(),
+    db.prepare('SELECT * FROM projects WHERE client_id = ? AND company_id = ? ORDER BY deadline ASC, id DESC').bind(id, companyId).all<Project>(),
+    db.prepare('SELECT * FROM service_history WHERE client_id = ? AND company_id = ? ORDER BY service_date DESC, id DESC').bind(id, companyId).all<ServiceRecord>(),
+    db.prepare('SELECT * FROM amc_contracts WHERE client_id = ? AND company_id = ? ORDER BY expiry_date DESC, id DESC').bind(id, companyId).all<AmcContract>(),
+    db.prepare('SELECT * FROM domains_hosting WHERE client_id = ? AND company_id = ? ORDER BY expiry_date ASC, id DESC').bind(id, companyId).all<DomainHosting>(),
     db
       .prepare(
         `
         SELECT pay.*, p.name AS project_name
         FROM payments pay
         LEFT JOIN projects p ON p.id = pay.project_id
-        WHERE pay.client_id = ?
+        WHERE pay.client_id = ? AND pay.company_id = ?
         ORDER BY pay.payment_date DESC, pay.id DESC
       `
       )
-      .bind(id)
+      .bind(id, companyId)
       .all<Payment>(),
-    db.prepare('SELECT * FROM reminders WHERE client_id = ? ORDER BY is_done ASC, due_date ASC, id DESC').bind(id).all<Reminder>(),
+    db.prepare('SELECT * FROM reminders WHERE client_id = ? AND company_id = ? ORDER BY is_done ASC, due_date ASC, id DESC').bind(id, companyId).all<Reminder>(),
   ]);
 
   return {
@@ -513,7 +517,7 @@ export async function getClientProfile(db: D1Database, id: number) {
   };
 }
 
-export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
+export async function listAllRenewals(db: D1Database, companyId: number): Promise<RenewalItem[]> {
   await ensureSeeded(db);
   const items: RenewalItem[] = [];
 
@@ -524,8 +528,10 @@ export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
         SELECT d.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM domains_hosting d
         JOIN clients c ON c.id = d.client_id
+        WHERE d.company_id = ?
       `
       )
+      .bind(companyId)
       .all<DomainHosting & { client_name: string; client_company: string; client_status: string }>(),
     db
       .prepare(
@@ -533,9 +539,10 @@ export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
         SELECT a.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM amc_contracts a
         JOIN clients c ON c.id = a.client_id
-        WHERE a.expiry_date != ''
+        WHERE a.company_id = ? AND a.expiry_date != ''
       `
       )
+      .bind(companyId)
       .all<AmcContract & { client_name: string; client_company: string; client_status: string }>(),
     db
       .prepare(
@@ -543,9 +550,10 @@ export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
         SELECT p.*, c.name AS client_name, c.company AS client_company, c.status AS client_status
         FROM projects p
         JOIN clients c ON c.id = p.client_id
-        WHERE p.status != 'Completed' AND p.deadline != ''
+        WHERE p.company_id = ? AND p.status != 'Completed' AND p.deadline != ''
       `
       )
+      .bind(companyId)
       .all<Project & { client_name: string; client_company: string; client_status: string }>(),
   ]);
 
@@ -602,7 +610,7 @@ export async function listAllRenewals(db: D1Database): Promise<RenewalItem[]> {
   return items;
 }
 
-export async function listAllPayments(db: D1Database): Promise<Payment[]> {
+export async function listAllPayments(db: D1Database, companyId: number): Promise<Payment[]> {
   await ensureSeeded(db);
   const { results } = await db
     .prepare(
@@ -611,16 +619,18 @@ export async function listAllPayments(db: D1Database): Promise<Payment[]> {
       FROM payments pay
       JOIN clients c ON c.id = pay.client_id
       LEFT JOIN projects p ON p.id = pay.project_id
+      WHERE pay.company_id = ?
       ORDER BY CASE WHEN pay.status = 'Pending' THEN 0 ELSE 1 END,
                COALESCE(NULLIF(pay.payment_date, ''), pay.due_date) DESC,
                pay.id DESC
     `
     )
+    .bind(companyId)
     .all<Payment>();
   return results;
 }
 
-export async function listPendingPayments(db: D1Database): Promise<Payment[]> {
+export async function listPendingPayments(db: D1Database, companyId: number): Promise<Payment[]> {
   const { results } = await db
     .prepare(
       `
@@ -628,33 +638,36 @@ export async function listPendingPayments(db: D1Database): Promise<Payment[]> {
       FROM payments pay
       JOIN clients c ON c.id = pay.client_id
       LEFT JOIN projects p ON p.id = pay.project_id
-      WHERE pay.status = 'Pending'
+      WHERE pay.company_id = ? AND pay.status = 'Pending'
       ORDER BY pay.due_date ASC, pay.id DESC
     `
     )
+    .bind(companyId)
     .all<Payment>();
   return results;
 }
 
-export async function listDueAmcContracts(db: D1Database) {
+export async function listDueAmcContracts(db: D1Database, companyId: number) {
   const { results } = await db
     .prepare(
       `
       SELECT a.*, c.name AS client_name, c.company AS client_company
       FROM amc_contracts a
       JOIN clients c ON c.id = a.client_id
-      WHERE a.status != 'Not Subscribed'
+      WHERE a.company_id = ?
+        AND a.status != 'Not Subscribed'
         AND (a.status = 'Expired' OR (a.expiry_date != '' AND date(a.expiry_date) <= date('now', 'localtime')))
       ORDER BY a.expiry_date ASC
     `
     )
+    .bind(companyId)
     .all<AmcContract & { client_name: string; client_company: string }>();
   return results;
 }
 
-export async function listReminders(db: D1Database, includeDone = false): Promise<Reminder[]> {
+export async function listReminders(db: D1Database, companyId: number, includeDone = false): Promise<Reminder[]> {
   await ensureSeeded(db);
-  const where = includeDone ? '' : 'WHERE r.is_done = 0';
+  const where = includeDone ? 'WHERE r.company_id = ?' : 'WHERE r.company_id = ? AND r.is_done = 0';
   const { results } = await db
     .prepare(
       `
@@ -665,16 +678,17 @@ export async function listReminders(db: D1Database, includeDone = false): Promis
       ORDER BY r.is_done ASC, r.due_date ASC, r.id DESC
     `
     )
+    .bind(companyId)
     .all<Reminder>();
   return results;
 }
 
-export async function getDashboardSummary(db: D1Database) {
+export async function getDashboardSummary(db: D1Database, companyId: number) {
   const [clients, renewals, reminders, payments] = await Promise.all([
-    listClientsWithStats(db),
-    listAllRenewals(db),
-    listReminders(db, false),
-    listAllPayments(db),
+    listClientsWithStats(db, companyId),
+    listAllRenewals(db, companyId),
+    listReminders(db, companyId, false),
+    listAllPayments(db, companyId),
   ]);
 
   const totalClients = clients.length;

@@ -132,3 +132,13 @@ export interface RenewalItem {
   auto_renew?: boolean;
 }
 
+export interface AuthUser {
+  id: number;
+  username: string;
+  role: string;
+  company_id: number;
+  company_name: string;
+  company_code: string;
+}
+
+
