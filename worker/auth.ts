@@ -1,26 +1,65 @@
 import type { AuthUser } from '../src/lib/types';
 
-const AUTH_SALT = 'davlabs-erp-2026-v1';
+const PBKDF2_ITERATIONS = 100000;
+const LEGACY_SALT = 'davlabs-erp-2026-v1';
 
-export async function hashPassword(password: string): Promise<string> {
-  const data = new TextEncoder().encode(`${AUTH_SALT}:${password}`);
-  const hashBuf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuf))
+// Pre-computed salted PBKDF2-SHA256 hash for initial davadmin bootstrap (no plaintext password stored)
+const INITIAL_ADMIN_HASH =
+  'pbkdf2$100000$14634b5a139b3476f397e63336987ed3$d1cd07693f5bf2e3094c01ffca50a18ab9841c3bc8b6b80cc98ee2d84a7c1b47';
+
+function toHex(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-export async function verifyPassword(password: string, expectedHash: string): Promise<boolean> {
-  const actual = await hashPassword(password);
-  return actual === expectedHash;
+async function derivePbkdf2(password: string, salt: string, iterations: number): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(salt),
+      iterations,
+      hash: 'SHA-256',
+    },
+    key,
+    256
+  );
+  return toHex(bits);
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const salt = toHex(saltBytes);
+  const derived = await derivePbkdf2(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${salt}$${derived}`;
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  if (storedHash.startsWith('pbkdf2$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    const salt = parts[2];
+    const expected = parts[3];
+    if (!iterations || !salt || !expected) return false;
+    const actual = await derivePbkdf2(password, salt, iterations);
+    return actual === expected;
+  }
+
+  // Legacy fallback
+  const data = new TextEncoder().encode(`${LEGACY_SALT}:${password}`);
+  const hashBuf = await crypto.subtle.digest('SHA-256', data);
+  return toHex(hashBuf) === storedHash;
 }
 
 export function generateSessionToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  return toHex(bytes);
 }
 
 let authSchemaChecked = false;
@@ -89,14 +128,12 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
       .prepare("INSERT OR IGNORE INTO companies (id, name, code) VALUES (1, 'DAVLABS SOLUTIONS', 'DAVLABS')")
       .run();
 
-    const adminHash = await hashPassword('d@vl@bs2026');
     await db
       .prepare(
-        `INSERT INTO users (company_id, username, password_hash, role)
-         VALUES (1, 'davadmin', ?, 'Admin')
-         ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash`
+        `INSERT OR IGNORE INTO users (company_id, username, password_hash, role)
+         VALUES (1, 'davadmin', ?, 'Admin')`
       )
-      .bind(adminHash)
+      .bind(INITIAL_ADMIN_HASH)
       .run();
   }
 }

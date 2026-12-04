@@ -200,6 +200,27 @@ app.post('/api/auth/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+app.post('/api/auth/change-password', async (c) => {
+  const authUser = c.get('authUser');
+  const body = await c.req.json();
+  const currentPassword = typeof body.current_password === 'string' ? body.current_password : '';
+  const newPassword = typeof body.new_password === 'string' ? body.new_password : '';
+  if (!currentPassword || newPassword.length < 4) {
+    return c.json({ error: 'New password must be at least 4 characters' }, 400);
+  }
+  const db = c.env.DB;
+  const row = await db
+    .prepare('SELECT password_hash FROM users WHERE id = ? AND company_id = ?')
+    .bind(authUser.id, authUser.company_id)
+    .first<{ password_hash: string }>();
+  if (!row || !(await verifyPassword(currentPassword, row.password_hash))) {
+    return c.json({ error: 'Current password is incorrect' }, 401);
+  }
+  const newHash = await hashPassword(newPassword);
+  await db.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND company_id = ?').bind(newHash, authUser.id, authUser.company_id).run();
+  return c.json({ ok: true });
+});
+
 app.get('/api/dashboard', async (c) => {
   const companyId = c.get('authUser').company_id;
   const [summary, clients] = await Promise.all([
