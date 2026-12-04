@@ -112,33 +112,6 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
     }
   }
 
-  const clientBreakdown = useMemo(() => {
-    if (!data) return [];
-    const map = new Map<
-      number,
-      {
-        client: ClientWithStats;
-        domain: number;
-        hosting: number;
-        other: number;
-      }
-    >();
-    for (const c of data.clients) {
-      map.set(c.id, { client: c, domain: 0, hosting: 0, other: 0 });
-    }
-    for (const e of data.expenses) {
-      if (!e.client_id) continue;
-      const entry = map.get(e.client_id);
-      if (!entry) continue;
-      if (e.category === 'Domain') entry.domain += e.amount;
-      else if (e.category === 'Hosting') entry.hosting += e.amount;
-      else entry.other += e.amount;
-    }
-    return Array.from(map.values())
-      .filter((row) => row.client.total_expenses > 0 || row.client.amount_received > 0)
-      .sort((a, b) => b.client.total_expenses - a.client.total_expenses);
-  }, [data]);
-
   const filteredExpenses = useMemo(() => {
     if (!data) return [];
     return data.expenses.filter((e) => {
@@ -186,75 +159,6 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
           + Record Expense...
         </button>
       </div>
-
-      {/* Client-Wise Expense & Net Profit Breakdown */}
-      <section className="space-y-[4px]">
-        <div className="font-bold">Client-Wise Expense &amp; Net Profit Summary</div>
-        <div className="win-grid-wrap">
-          <table className="win-grid">
-            <thead>
-              <tr>
-                <th>Company / Client</th>
-                <th className="text-right">Domain</th>
-                <th className="text-right">Hosting</th>
-                <th className="text-right">Project / Other</th>
-                <th className="text-right">Total Expenses</th>
-                <th className="text-right">Received</th>
-                <th className="text-right">Net Profit</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clientBreakdown.length === 0 ? (
-                <tr>
-                  <td colSpan={8}>No client expense or payment data recorded yet.</td>
-                </tr>
-              ) : (
-                clientBreakdown.map(({ client, domain, hosting, other }) => (
-                  <tr key={client.id}>
-                    <td>
-                      <Link to={`/clients/${client.id}`} className="font-bold text-[#0A246A] hover:underline">
-                        {client.company}
-                      </Link>
-                      <div className="text-[11px] text-[#404040]">{client.name}</div>
-                    </td>
-                    <td className="text-right tabular-nums">{formatCurrency(domain)}</td>
-                    <td className="text-right tabular-nums">{formatCurrency(hosting)}</td>
-                    <td className="text-right tabular-nums">{formatCurrency(other)}</td>
-                    <td className="text-right tabular-nums font-bold text-[#800000]">
-                      {formatCurrency(client.total_expenses)}
-                    </td>
-                    <td className="text-right tabular-nums text-[#008000]">
-                      {formatCurrency(client.amount_received)}
-                    </td>
-                    <td
-                      className={`text-right tabular-nums font-bold ${
-                        client.net_profit >= 0 ? 'text-[#008000]' : 'text-[#800000]'
-                      }`}
-                    >
-                      {formatCurrency(client.net_profit)}
-                    </td>
-                    <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
-                      <div className="inline-flex items-center justify-end gap-[6px]">
-                        <button
-                          type="button"
-                          onClick={() => openNewModal(String(client.id))}
-                          className="win-btn win-btn-sm"
-                        >
-                          + Expense
-                        </button>
-                        <Link to={`/clients/${client.id}`} className="win-btn win-btn-sm">
-                          Open
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
 
       {/* All Expense Entries */}
       <section className="space-y-[4px]">
