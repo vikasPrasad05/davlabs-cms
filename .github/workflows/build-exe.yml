@@ -23,7 +23,9 @@ jobs:
           node-version: '22'
 
       - name: Install root dependencies and build desktop bundle
+        shell: bash
         run: |
+          rm -f package-lock.json
           npm install --no-audit --no-fund
           npm run build:desktop
 
