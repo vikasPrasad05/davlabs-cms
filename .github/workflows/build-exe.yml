@@ -24,7 +24,7 @@ jobs:
 
       - name: Install root dependencies and build desktop bundle
         run: |
-          npm ci
+          npm install --no-audit --no-fund
           npm run build:desktop
 
       - name: Install desktop dependencies
