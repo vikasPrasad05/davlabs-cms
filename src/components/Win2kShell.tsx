@@ -205,7 +205,7 @@ export function Win2kShell({
             className="win-toolbar-btn"
             title="Sign out or switch company"
           >
-            Logout ({user.username})
+            Logout
           </button>
         </div>
 
