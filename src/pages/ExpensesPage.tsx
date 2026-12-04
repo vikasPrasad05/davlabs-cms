@@ -21,16 +21,27 @@ interface ExpensesResponse {
   };
 }
 
-const CATEGORIES: ExpenseCategory[] = ['Domain', 'Hosting', 'Project Cost', 'Tools/License', 'Other'];
+const CATEGORIES: ExpenseCategory[] = [
+  'Domain',
+  'Hosting',
+  'Project Cost',
+  'Tools/License',
+  'Office / Rent',
+  'Salary / Staff',
+  'Marketing / Ads',
+  'Other',
+];
 
 export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
   const [data, setData] = useState<ExpensesResponse | null>(null);
+  const [scopeFilter, setScopeFilter] = useState<'All' | 'Client' | 'Company'>('All');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ExpenseCategory>('All');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
   const [form, setForm] = useState({
     id: '',
+    expenseType: 'client' as 'client' | 'company',
     client_id: '',
     category: 'Domain' as ExpenseCategory,
     title: '',
@@ -49,11 +60,12 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
     load();
   }, [load, refreshKey]);
 
-  function openNewModal(prefillClientId = '') {
+  function openNewModal(expenseType: 'client' | 'company' = 'client') {
     setForm({
       id: '',
-      client_id: prefillClientId,
-      category: 'Domain',
+      expenseType,
+      client_id: '',
+      category: expenseType === 'company' ? 'Office / Rent' : 'Domain',
       title: '',
       amount: '',
       expense_date: todayIso(),
@@ -65,6 +77,7 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
   function openEditModal(exp: Expense) {
     setForm({
       id: String(exp.id),
+      expenseType: exp.client_id ? 'client' : 'company',
       client_id: exp.client_id ? String(exp.client_id) : '',
       category: exp.category,
       title: exp.title,
@@ -77,9 +90,13 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (form.expenseType === 'client' && !form.client_id) {
+      onStatus('Please select a client or switch to Company Expense', true);
+      return;
+    }
     try {
       const payload = {
-        client_id: form.client_id ? Number(form.client_id) : null,
+        client_id: form.expenseType === 'company' ? null : form.client_id ? Number(form.client_id) : null,
         project_id: null,
         category: form.category,
         title: form.title.trim(),
@@ -115,15 +132,28 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
   const filteredExpenses = useMemo(() => {
     if (!data) return [];
     return data.expenses.filter((e) => {
+      if (scopeFilter === 'Client' && !e.client_id) return false;
+      if (scopeFilter === 'Company' && e.client_id) return false;
       if (categoryFilter !== 'All' && e.category !== categoryFilter) return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        const hay = `${e.title} ${e.category} ${e.client_company || ''} ${e.client_name || ''} ${e.notes}`.toLowerCase();
+        const hay = `${e.title} ${e.category} ${e.client_company || 'Company Expense'} ${e.client_name || ''} ${e.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data, categoryFilter, search]);
+  }, [data, scopeFilter, categoryFilter, search]);
+
+  const { clientExpensesSum, companyExpensesSum } = useMemo(() => {
+    if (!data) return { clientExpensesSum: 0, companyExpensesSum: 0 };
+    let clientSum = 0;
+    let companySum = 0;
+    for (const e of data.expenses) {
+      if (e.client_id) clientSum += e.amount;
+      else companySum += e.amount;
+    }
+    return { clientExpensesSum: clientSum, companyExpensesSum: companySum };
+  }, [data]);
 
   if (!data) return <div className="p-2">Loading expenses...</div>;
 
@@ -137,6 +167,16 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
           <div>
             <div className="text-[11px] text-[#404040]">Total Received</div>
             <div className="font-bold text-[14px] tabular-nums text-[#008000]">{formatCurrency(totalReceived)}</div>
+          </div>
+          <div className="win-sep-v h-[24px]"></div>
+          <div>
+            <div className="text-[11px] text-[#404040]">Client Expenses</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#800000]">{formatCurrency(clientExpensesSum)}</div>
+          </div>
+          <div className="win-sep-v h-[24px]"></div>
+          <div>
+            <div className="text-[11px] text-[#404040]">Company Expenses</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#800000]">{formatCurrency(companyExpensesSum)}</div>
           </div>
           <div className="win-sep-v h-[24px]"></div>
           <div>
@@ -155,9 +195,14 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
             </div>
           </div>
         </div>
-        <button type="button" onClick={() => openNewModal()} className="win-btn win-btn-default">
-          + Record Expense...
-        </button>
+        <div className="flex flex-wrap items-center gap-[6px]">
+          <button type="button" onClick={() => openNewModal('client')} className="win-btn">
+            + Client Expense...
+          </button>
+          <button type="button" onClick={() => openNewModal('company')} className="win-btn win-btn-default">
+            + Company Expense...
+          </button>
+        </div>
       </div>
 
       {/* All Expense Entries */}
@@ -172,6 +217,15 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <select
+              className="win-select"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value as 'All' | 'Client' | 'Company')}
+            >
+              <option value="All">All (Client + Company)</option>
+              <option value="Client">Client Expenses Only</option>
+              <option value="Company">Company Expenses Only</option>
+            </select>
             <select
               className="win-select"
               value={categoryFilter}
@@ -215,7 +269,7 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
                           {exp.client_company || exp.client_name}
                         </Link>
                       ) : (
-                        <span className="text-[#404040]">General / Overhead</span>
+                        <span className="font-bold text-[#0A246A]">Company Expense (Own)</span>
                       )}
                     </td>
                     <td>{exp.category}</td>
@@ -259,14 +313,42 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
       >
         <form onSubmit={handleSubmit} className="p-[8px] space-y-[6px]">
           <div className="grid grid-cols-[110px_1fr] items-center gap-[6px]">
-            <label className="font-bold">Client:</label>
-            <ClientPicker
-              clients={data.clients}
-              value={form.client_id}
-              onChange={(val) => setForm((f) => ({ ...f, client_id: val }))}
-              emptyLabel="General / Overhead (No Client)"
-            />
+            <label className="font-bold">Expense Type:</label>
+            <div className="flex items-center gap-[12px]">
+              <label className="inline-flex items-center gap-[4px] cursor-pointer">
+                <input
+                  type="radio"
+                  name="expenseType"
+                  checked={form.expenseType === 'client'}
+                  onChange={() => setForm((f) => ({ ...f, expenseType: 'client', category: 'Domain' }))}
+                />
+                <span>Client Expense</span>
+              </label>
+              <label className="inline-flex items-center gap-[4px] cursor-pointer">
+                <input
+                  type="radio"
+                  name="expenseType"
+                  checked={form.expenseType === 'company'}
+                  onChange={() =>
+                    setForm((f) => ({ ...f, expenseType: 'company', client_id: '', category: 'Office / Rent' }))
+                  }
+                />
+                <span>Company Expense (Own)</span>
+              </label>
+            </div>
           </div>
+
+          {form.expenseType === 'client' && (
+            <div className="grid grid-cols-[110px_1fr] items-center gap-[6px]">
+              <label className="font-bold">Client *:</label>
+              <ClientPicker
+                clients={data.clients}
+                value={form.client_id}
+                onChange={(val) => setForm((f) => ({ ...f, client_id: val }))}
+                placeholder="Search & pick client..."
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-[110px_1fr] items-center gap-[6px]">
             <label className="font-bold">Category *:</label>

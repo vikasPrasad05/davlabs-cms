@@ -97,7 +97,18 @@ export const expenseSchema = z.object({
     .union([z.coerce.number().int().positive(), z.literal(''), z.null(), z.undefined()])
     .optional()
     .transform((v) => (typeof v === 'number' ? v : null)),
-  category: z.enum(['Domain', 'Hosting', 'Project Cost', 'Tools/License', 'Other']).default('Other'),
+  category: z
+    .enum([
+      'Domain',
+      'Hosting',
+      'Project Cost',
+      'Tools/License',
+      'Office / Rent',
+      'Salary / Staff',
+      'Marketing / Ads',
+      'Other',
+    ])
+    .default('Other'),
   title: z.string().trim().min(1, 'Expense title is required').max(200),
   amount: z.coerce.number().positive('Expense amount must be greater than 0'),
   expense_date: z.string().trim().max(20).optional().default(''),

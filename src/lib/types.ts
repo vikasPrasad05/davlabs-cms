@@ -6,7 +6,15 @@ export type AssetType = 'Domain' | 'Hosting' | 'Domain & Hosting' | 'SSL / Email
 export type PaymentMethod = 'UPI' | 'Bank Transfer' | 'Card' | 'Cash' | 'Cheque' | 'Other';
 export type PaymentStatus = 'Received' | 'Pending';
 export type ReminderPriority = 'Normal' | 'High';
-export type ExpenseCategory = 'Domain' | 'Hosting' | 'Project Cost' | 'Tools/License' | 'Other';
+export type ExpenseCategory =
+  | 'Domain'
+  | 'Hosting'
+  | 'Project Cost'
+  | 'Tools/License'
+  | 'Office / Rent'
+  | 'Salary / Staff'
+  | 'Marketing / Ads'
+  | 'Other';
 
 export interface Client {
   id: number;
