@@ -165,6 +165,9 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
     if (domCols.results.length > 0 && !domCols.results.some((c) => c.name === 'duration_years')) {
       await db.prepare('ALTER TABLE domains_hosting ADD COLUMN duration_years INTEGER NOT NULL DEFAULT 1').run();
     }
+    if (domCols.results.length > 0 && !domCols.results.some((c) => c.name === 'start_date')) {
+      await db.prepare("ALTER TABLE domains_hosting ADD COLUMN start_date TEXT NOT NULL DEFAULT ''").run();
+    }
   }
 
   if (!skipSeed) {

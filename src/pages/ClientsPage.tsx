@@ -41,6 +41,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
   const [initMethod, setInitMethod] = useState('UPI');
   const [initDomainName, setInitDomainName] = useState('');
   const [initDomainProvider, setInitDomainProvider] = useState('');
+  const [initDomainStartDate, setInitDomainStartDate] = useState('');
   const [initDomainYears, setInitDomainYears] = useState('1');
   const [initDomainCost, setInitDomainCost] = useState('0');
   const [initDomainExpiry, setInitDomainExpiry] = useState('');
@@ -97,8 +98,10 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
     setInitTotalCost('0');
     setInitPaidAmt('0');
     setInitMethod('UPI');
+    const today = todayIso();
     setInitDomainName('');
     setInitDomainProvider('');
+    setInitDomainStartDate(today);
     setInitDomainYears('1');
     setInitDomainCost('0');
     setInitDomainExpiry('');
@@ -106,7 +109,6 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
     setInitAmcPlanName('');
     setInitAmcCycle('Yearly');
     setInitAmcStatus('Active');
-    const today = todayIso();
     setInitAmcStartDate(today);
     setInitAmcExpiryDate(addMonthsToDateIso(today, 12));
     setInitAmcFee('0');
@@ -158,6 +160,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
         initial_payment_method: initMethod,
         initial_domain_name: initDomainName,
         initial_domain_provider: initDomainProvider,
+        initial_domain_start_date: initDomainStartDate,
         initial_domain_years: Number(initDomainYears || 1),
         initial_domain_cost: Number(initDomainCost || 0),
         initial_domain_expiry: initDomainExpiry,
@@ -526,7 +529,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                         const val = e.target.value;
                         setInitDomainName(val);
                         if (val.trim() && !initDomainExpiry) {
-                          setInitDomainExpiry(addYearsToDateIso(todayIso(), Number(initDomainYears || 1)));
+                          setInitDomainExpiry(addYearsToDateIso(initDomainStartDate || todayIso(), Number(initDomainYears || 1)));
                         }
                       }}
                       placeholder="example.com"
@@ -538,6 +541,20 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                     <input id="client-init-provider" type="text" value={initDomainProvider} onChange={(e) => setInitDomainProvider(e.target.value)} placeholder="GoDaddy, Namecheap..." className="win-input" />
                   </div>
                   <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-domain-start">Start Date:</label>
+                    <input
+                      id="client-init-domain-start"
+                      type="date"
+                      value={initDomainStartDate}
+                      onChange={(e) => {
+                        const s = e.target.value;
+                        setInitDomainStartDate(s);
+                        setInitDomainExpiry(addYearsToDateIso(s || todayIso(), Number(initDomainYears || 1)));
+                      }}
+                      className="win-input"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
                     <label htmlFor="client-init-domain-years">Years:</label>
                     <select
                       id="client-init-domain-years"
@@ -545,7 +562,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                       onChange={(e) => {
                         const yrs = e.target.value;
                         setInitDomainYears(yrs);
-                        setInitDomainExpiry(addYearsToDateIso(todayIso(), Number(yrs || 1)));
+                        setInitDomainExpiry(addYearsToDateIso(initDomainStartDate || todayIso(), Number(yrs || 1)));
                       }}
                       className="win-input"
                     >
@@ -558,7 +575,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                     <label htmlFor="client-init-domain-cost">Domain Cost (INR):</label>
                     <input id="client-init-domain-cost" type="number" min={0} step={100} value={initDomainCost} onChange={(e) => setInitDomainCost(e.target.value)} className="win-input text-right" />
                   </div>
-                  <div className="flex flex-col gap-[2px] col-span-2">
+                  <div className="flex flex-col gap-[2px]">
                     <label htmlFor="client-init-domain-expiry">
                       Expiry Date{initDomainName.trim() ? ' *' : ''}:
                     </label>

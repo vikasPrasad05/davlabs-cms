@@ -3,7 +3,17 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
-import { addMonthsToDateIso, addYearsToDateIso, daysUntil, formatCurrency, formatDate, todayIso, urgencyLabel } from '../lib/format';
+import {
+  addMonthsToDateIso,
+  addYearsToDateIso,
+  buildSubscriptionAlertMessage,
+  buildWhatsAppAlertUrl,
+  daysUntil,
+  formatCurrency,
+  formatDate,
+  todayIso,
+  urgencyLabel,
+} from '../lib/format';
 import type {
   AmcBillingCycle,
   AmcContract,
@@ -59,7 +69,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
   const [amcForm, setAmcForm] = useState({ id: '', plan_name: '', billing_cycle: 'Yearly' as AmcBillingCycle, status: 'Active', start_date: '', expiry_date: '', annual_fee: '0', covered_services: '', notes: '' });
 
   const [domOpen, setDomOpen] = useState(false);
-  const [domForm, setDomForm] = useState({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', duration_years: '1', expiry_date: '', renewal_cost: '0', auto_renew: false });
+  const [domForm, setDomForm] = useState({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', start_date: '', duration_years: '1', expiry_date: '', renewal_cost: '0', auto_renew: false });
 
   const [payOpen, setPayOpen] = useState(false);
   const [payForm, setPayForm] = useState({ id: '', status: 'Received', total_cost: '0', amount: '', payment_date: today, method: 'UPI', project_id: '', reference: '', notes: '' });
@@ -313,24 +323,52 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         </div>
       </div>
 
-      {(client.overdue_count > 0 || client.due_soon_count > 0) && (
-        <div className="win-groupbox mb-[8px] border-[#800000] bg-[#fff5f5]">
-          <div className="flex flex-wrap items-center justify-between gap-[6px]">
-            <div className="flex flex-wrap items-center gap-[6px]">
-              <span className="font-bold text-[#800000]">Renewal / Overdue Alert:</span>
-              {client.overdue_count > 0 && (
-                <StatusBadge label={`${client.overdue_count} Overdue`} tone="terracotta" />
-              )}
-              {client.due_soon_count > 0 && (
-                <StatusBadge label={`${client.due_soon_count} Expiring within 7 days`} tone="amber" />
-              )}
+      {(client.overdue_count > 0 || client.due_soon_count > 0) && (() => {
+        const urgentDom = domains.find((d) => daysUntil(d.expiry_date) <= 7);
+        const urgentAmc = amcs.find((a) => a.status === 'Expired' || (a.expiry_date && daysUntil(a.expiry_date) <= 7));
+        const alertMsg = urgentDom
+          ? buildSubscriptionAlertMessage({
+              clientCompany: client.company,
+              itemTitle: urgentDom.domain_name,
+              kindLabel: urgentDom.type,
+              dueDate: urgentDom.expiry_date,
+              daysRemaining: daysUntil(urgentDom.expiry_date),
+            })
+          : urgentAmc
+            ? buildSubscriptionAlertMessage({
+                clientCompany: client.company,
+                itemTitle: urgentAmc.plan_name,
+                kindLabel: 'AMC',
+                dueDate: urgentAmc.expiry_date,
+                daysRemaining: urgentAmc.expiry_date ? daysUntil(urgentAmc.expiry_date) : -1,
+              })
+            : `Alert: ${client.company} ke ${client.overdue_count} overdue aur ${client.due_soon_count} upcoming (≤7d) renewals hain.`;
+
+        return (
+          <div className="win-groupbox mb-[8px] border-[#800000] bg-[#fff5f5]">
+            <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              <div className="flex flex-wrap items-center gap-[6px]">
+                <span className="font-bold text-[#800000]">Renewal / Overdue Alert:</span>
+                {client.overdue_count > 0 && (
+                  <StatusBadge label={`${client.overdue_count} Overdue`} tone="terracotta" />
+                )}
+                {client.due_soon_count > 0 && (
+                  <StatusBadge label={`${client.due_soon_count} Expiring within 7 days`} tone="amber" />
+                )}
+                <span className="text-[11px]">{alertMsg}</span>
+              </div>
+              <a
+                href={buildWhatsAppAlertUrl(alertMsg)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="win-btn win-btn-sm"
+              >
+                WhatsApp Alert (7383149649)
+              </a>
             </div>
-            <span className="text-[11px] text-[#505050]">
-              Check AMC Plans, Domains &amp; Hosting, or Payments tabs for details.
-            </span>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-[8px] mb-[8px]">
         <div className="lg:col-span-2 win-groupbox space-y-[4px]">
@@ -665,6 +703,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     domain_name: '',
                     provider: '',
                     plan_details: '',
+                    start_date: today,
                     duration_years: '1',
                     expiry_date: addYearsToDateIso(today, 1),
                     renewal_cost: '0',
@@ -684,7 +723,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Domain / Asset</th>
                     <th>Type</th>
                     <th>Provider</th>
-                    <th>Plan</th>
+                    <th>Start Date</th>
                     <th>Years</th>
                     <th>Expiry Date</th>
                     <th>Status</th>
@@ -704,7 +743,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                           <td className="font-bold">{d.domain_name}</td>
                           <td>{d.type}</td>
                           <td>{d.provider || '—'}</td>
-                          <td>{d.plan_details || '—'}</td>
+                          <td className="tabular-nums">{formatDate(d.start_date)}</td>
                           <td className="tabular-nums">{yrs} {yrs === 1 ? 'Yr' : 'Yrs'}</td>
                           <td className="tabular-nums">{formatDate(d.expiry_date)}</td>
                           <td><StatusBadge label={u.text} tone={u.tone} /></td>
@@ -720,6 +759,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                                     domain_name: d.domain_name,
                                     provider: d.provider,
                                     plan_details: d.plan_details,
+                                    start_date: d.start_date || '',
                                     duration_years: String(d.duration_years || 1),
                                     expiry_date: d.expiry_date,
                                     renewal_cost: String(d.renewal_cost),
@@ -1068,7 +1108,20 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           </div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-name" className="w-[92px] shrink-0">Domain *:</label><input id="dom-name" type="text" required value={domForm.domain_name} onChange={(e) => setDomForm({ ...domForm, domain_name: e.target.value })} placeholder="example.in" className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-provider" className="w-[92px] shrink-0">Provider:</label><input id="dom-provider" type="text" value={domForm.provider} onChange={(e) => setDomForm({ ...domForm, provider: e.target.value })} className="win-input flex-1" /></div>
-          <div className="flex items-center gap-[6px]"><label htmlFor="dom-plan" className="w-[92px] shrink-0">Plan:</label><input id="dom-plan" type="text" value={domForm.plan_details} onChange={(e) => setDomForm({ ...domForm, plan_details: e.target.value })} className="win-input flex-1" /></div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="dom-start" className="w-[92px] shrink-0">Start Date:</label>
+            <input
+              id="dom-start"
+              type="date"
+              value={domForm.start_date}
+              onChange={(e) => {
+                const start = e.target.value;
+                const nextExp = !domForm.id ? addYearsToDateIso(start || today, Number(domForm.duration_years || 1)) : domForm.expiry_date;
+                setDomForm({ ...domForm, start_date: start, expiry_date: nextExp });
+              }}
+              className="win-input flex-1"
+            />
+          </div>
           <div className="flex items-center gap-[6px]">
             <label htmlFor="dom-years" className="w-[92px] shrink-0">Years:</label>
             <select
@@ -1076,7 +1129,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
               value={domForm.duration_years}
               onChange={(e) => {
                 const yrs = e.target.value;
-                const nextExp = !domForm.id ? addYearsToDateIso(today, Number(yrs || 1)) : domForm.expiry_date;
+                const nextExp = !domForm.id ? addYearsToDateIso(domForm.start_date || today, Number(yrs || 1)) : domForm.expiry_date;
                 setDomForm({ ...domForm, duration_years: yrs, expiry_date: nextExp });
               }}
               className="win-input flex-1"

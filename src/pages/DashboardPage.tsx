@@ -4,7 +4,14 @@ import { ClientPicker } from '../components/ClientPicker';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
-import { formatCurrency, formatDate, todayIso, urgencyLabel } from '../lib/format';
+import {
+  buildSubscriptionAlertMessage,
+  buildWhatsAppAlertUrl,
+  formatCurrency,
+  formatDate,
+  todayIso,
+  urgencyLabel,
+} from '../lib/format';
 import type { ClientWithStats, Payment, Reminder, RenewalItem } from '../lib/types';
 
 interface DashboardSummary {
@@ -182,11 +189,19 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
                     <th>Details</th>
                     <th>Due Date</th>
                     <th className="text-right">Alert</th>
+                    <th className="text-right">Notify</th>
                   </tr>
                 </thead>
                 <tbody>
                   {summary.oneWeekAlerts.map((item) => {
                     const u = urgencyLabel(item.days_remaining);
+                    const msg = buildSubscriptionAlertMessage({
+                      clientCompany: item.client_company,
+                      itemTitle: item.title,
+                      kindLabel: item.kind === 'domain' ? 'Domain/Hosting' : item.kind === 'amc' ? 'AMC' : 'Project',
+                      dueDate: item.due_date,
+                      daysRemaining: item.days_remaining,
+                    });
                     return (
                       <tr
                         key={`alert-${item.kind}-${item.id}`}
@@ -198,6 +213,17 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
                         <td>{item.subtitle}</td>
                         <td className="tabular-nums">{formatDate(item.due_date)}</td>
                         <td className="text-right"><StatusBadge label={u.text} tone={u.tone} /></td>
+                        <td className="text-right whitespace-nowrap">
+                          <a
+                            href={buildWhatsAppAlertUrl(msg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="win-btn win-btn-sm"
+                          >
+                            WhatsApp
+                          </a>
+                        </td>
                       </tr>
                     );
                   })}

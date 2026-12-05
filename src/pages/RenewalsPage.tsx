@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { StatusBadge } from '../components/StatusBadge';
 import { apiRequest } from '../lib/api';
-import { formatCurrency, formatDate, urgencyLabel } from '../lib/format';
+import { buildSubscriptionAlertMessage, buildWhatsAppAlertUrl, formatCurrency, formatDate, urgencyLabel } from '../lib/format';
 import type { RenewalItem } from '../lib/types';
 
 interface RenewalsPageProps {
@@ -138,14 +138,35 @@ export function RenewalsPage({ onStatus, refreshKey }: RenewalsPageProps) {
                       <td className="tabular-nums">{formatDate(item.due_date)}</td>
                       <td><StatusBadge label={u.text} tone={u.tone} /></td>
                       <td className="text-right tabular-nums">{item.cost > 0 ? formatCurrency(item.cost) : '—'}</td>
-                      <td className="text-right">
-                        <Link
-                          to={`/clients/${item.client_id}#${hash}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="win-btn win-btn-sm"
-                        >
-                          Open
-                        </Link>
+                      <td className="text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-[4px]">
+                          {item.days_remaining <= 7 && (
+                            <a
+                              href={buildWhatsAppAlertUrl(
+                                buildSubscriptionAlertMessage({
+                                  clientCompany: item.client_company,
+                                  itemTitle: item.title,
+                                  kindLabel: kindLabel,
+                                  dueDate: item.due_date,
+                                  daysRemaining: item.days_remaining,
+                                })
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="win-btn win-btn-sm"
+                            >
+                              WhatsApp
+                            </a>
+                          )}
+                          <Link
+                            to={`/clients/${item.client_id}#${hash}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="win-btn win-btn-sm"
+                          >
+                            Open
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -83,3 +83,25 @@ export function addYearsToDateIso(baseDateStr: string, years: number): string {
   return addMonthsToDateIso(baseDateStr, years * 12);
 }
 
+export const ALERT_WHATSAPP_NUMBER = '917383149649';
+
+export function buildSubscriptionAlertMessage(params: {
+  clientCompany: string;
+  itemTitle: string;
+  kindLabel: string;
+  dueDate: string;
+  daysRemaining: number;
+}): string {
+  const statusText =
+    params.daysRemaining < 0
+      ? `${Math.abs(params.daysRemaining)} din OVERDUE ho chuka hai`
+      : params.daysRemaining === 0
+        ? 'AAJ expire ho raha hai'
+        : `${params.daysRemaining} din me expire hone wala hai`;
+  return `Alert: ${params.clientCompany} ka ${params.kindLabel} "${params.itemTitle}" (${formatDate(params.dueDate)}) ${statusText}.`;
+}
+
+export function buildWhatsAppAlertUrl(message: string, phone = ALERT_WHATSAPP_NUMBER): string {
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+

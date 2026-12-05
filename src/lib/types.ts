@@ -94,6 +94,7 @@ export interface DomainHosting {
   domain_name: string;
   provider: string;
   plan_details: string;
+  start_date?: string;
   expiry_date: string;
   duration_years?: number;
   renewal_cost: number;
