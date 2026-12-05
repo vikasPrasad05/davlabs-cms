@@ -322,6 +322,26 @@ app.post('/api/clients', async (c) => {
       .run();
   }
 
+  if (d.initial_amc_enabled && d.initial_amc_plan_name) {
+    await db
+      .prepare(
+        'INSERT INTO amc_contracts (company_id, client_id, plan_name, status, start_date, expiry_date, annual_fee, covered_services, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        companyId,
+        clientId,
+        d.initial_amc_plan_name,
+        d.initial_amc_status,
+        d.initial_amc_start_date || today,
+        d.initial_amc_expiry_date,
+        d.initial_amc_annual_fee,
+        d.initial_amc_covered_services,
+        d.initial_amc_notes
+      )
+      .run();
+    await processAutoRenewAmcs(db, companyId);
+  }
+
   return c.json({ id: clientId }, 201);
 });
 

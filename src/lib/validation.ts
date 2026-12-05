@@ -21,6 +21,14 @@ export const clientSchema = z
     initial_domain_provider: z.string().trim().max(120).optional().default(''),
     initial_domain_cost: z.coerce.number().min(0).optional().default(0),
     initial_domain_expiry: z.string().trim().max(20).optional().default(''),
+    initial_amc_enabled: z.boolean().optional().default(false),
+    initial_amc_plan_name: z.string().trim().max(160).optional().default(''),
+    initial_amc_status: z.enum(['Active', 'Expired', 'Not Subscribed']).optional().default('Active'),
+    initial_amc_start_date: z.string().trim().max(20).optional().default(''),
+    initial_amc_expiry_date: z.string().trim().max(20).optional().default(''),
+    initial_amc_annual_fee: z.coerce.number().min(0).optional().default(0),
+    initial_amc_covered_services: z.string().trim().max(2000).optional().default(''),
+    initial_amc_notes: z.string().trim().max(1000).optional().default(''),
   })
   .superRefine((data, ctx) => {
     if (data.initial_domain_name && !data.initial_domain_expiry) {
@@ -28,6 +36,13 @@ export const clientSchema = z
         code: z.ZodIssueCode.custom,
         message: 'Domain expiry date is required when adding a domain',
         path: ['initial_domain_expiry'],
+      });
+    }
+    if (data.initial_amc_enabled && !data.initial_amc_plan_name) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'AMC plan name is required when AMC is enabled',
+        path: ['initial_amc_plan_name'],
       });
     }
   });

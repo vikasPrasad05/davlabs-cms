@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
-import { formatCurrency } from '../lib/format';
+import { formatCurrency, todayIso } from '../lib/format';
 import type { ClientWithStats } from '../lib/types';
 
 interface ClientsPageProps {
@@ -43,6 +43,14 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
   const [initDomainProvider, setInitDomainProvider] = useState('');
   const [initDomainCost, setInitDomainCost] = useState('0');
   const [initDomainExpiry, setInitDomainExpiry] = useState('');
+  const [initAmcEnabled, setInitAmcEnabled] = useState(false);
+  const [initAmcPlanName, setInitAmcPlanName] = useState('');
+  const [initAmcStatus, setInitAmcStatus] = useState<'Active' | 'Expired' | 'Not Subscribed'>('Active');
+  const [initAmcStartDate, setInitAmcStartDate] = useState('');
+  const [initAmcExpiryDate, setInitAmcExpiryDate] = useState('');
+  const [initAmcFee, setInitAmcFee] = useState('0');
+  const [initAmcCovered, setInitAmcCovered] = useState('');
+  const [initAmcNotes, setInitAmcNotes] = useState('');
 
   async function load() {
     setLoading(true);
@@ -91,6 +99,14 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
     setInitDomainProvider('');
     setInitDomainCost('0');
     setInitDomainExpiry('');
+    setInitAmcEnabled(false);
+    setInitAmcPlanName('');
+    setInitAmcStatus('Active');
+    setInitAmcStartDate(todayIso());
+    setInitAmcExpiryDate('');
+    setInitAmcFee('0');
+    setInitAmcCovered('');
+    setInitAmcNotes('');
     setModalOpen(true);
   }
 
@@ -139,6 +155,14 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
         initial_domain_provider: initDomainProvider,
         initial_domain_cost: Number(initDomainCost || 0),
         initial_domain_expiry: initDomainExpiry,
+        initial_amc_enabled: initAmcEnabled,
+        initial_amc_plan_name: initAmcPlanName,
+        initial_amc_status: initAmcStatus,
+        initial_amc_start_date: initAmcStartDate,
+        initial_amc_expiry_date: initAmcExpiryDate,
+        initial_amc_annual_fee: Number(initAmcFee || 0),
+        initial_amc_covered_services: initAmcCovered,
+        initial_amc_notes: initAmcNotes,
       };
       if (editId) {
         await apiRequest(`/api/clients/${editId}`, 'PATCH', payload);
@@ -402,7 +426,7 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
         title={editId ? 'Edit Client' : 'Add New Client'}
         maxWidth="max-w-[480px]"
       >
-        <form onSubmit={handleSubmit} className="p-[8px] space-y-[5px]">
+        <form onSubmit={handleSubmit} className="p-[8px] space-y-[5px] max-h-[82vh] overflow-y-auto">
           <div className="flex items-center gap-[6px]">
             <label htmlFor="client-company" className="w-[92px] shrink-0">Company *:</label>
             <input id="client-company" type="text" required value={company} onChange={(e) => setCompany(e.target.value)} placeholder="e.g. Mehta Organic Foods" className="win-input flex-1" />
@@ -496,6 +520,117 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                     />
                   </div>
                 </div>
+              </div>
+
+              <div className="win-groupbox space-y-[5px] mt-[4px]">
+                <div className="flex items-center justify-between gap-[8px]">
+                  <span className="font-bold">AMC Plan</span>
+                  <div className="flex items-center gap-[10px]">
+                    <label className="inline-flex items-center gap-[4px] cursor-pointer">
+                      <input
+                        type="radio"
+                        name="client-amc-toggle"
+                        checked={!initAmcEnabled}
+                        onChange={() => setInitAmcEnabled(false)}
+                      />
+                      <span>No</span>
+                    </label>
+                    <label className="inline-flex items-center gap-[4px] cursor-pointer">
+                      <input
+                        type="radio"
+                        name="client-amc-toggle"
+                        checked={initAmcEnabled}
+                        onChange={() => setInitAmcEnabled(true)}
+                      />
+                      <span>Yes</span>
+                    </label>
+                  </div>
+                </div>
+
+                {initAmcEnabled && (
+                  <div className="space-y-[5px] pt-[3px]">
+                    <div className="grid grid-cols-2 gap-[6px]">
+                      <div className="flex flex-col gap-[2px]">
+                        <label htmlFor="client-init-amc-plan">Plan Name *:</label>
+                        <input
+                          id="client-init-amc-plan"
+                          type="text"
+                          required={initAmcEnabled}
+                          value={initAmcPlanName}
+                          onChange={(e) => setInitAmcPlanName(e.target.value)}
+                          placeholder="e.g. Annual Website AMC"
+                          className="win-input"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-[2px]">
+                        <label htmlFor="client-init-amc-status">Status:</label>
+                        <select
+                          id="client-init-amc-status"
+                          value={initAmcStatus}
+                          onChange={(e) => setInitAmcStatus(e.target.value as 'Active' | 'Expired' | 'Not Subscribed')}
+                          className="win-input"
+                        >
+                          <option value="Active">Active</option>
+                          <option value="Expired">Expired</option>
+                          <option value="Not Subscribed">Not Subscribed</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-[2px]">
+                        <label htmlFor="client-init-amc-start">Start Date:</label>
+                        <input
+                          id="client-init-amc-start"
+                          type="date"
+                          value={initAmcStartDate}
+                          onChange={(e) => setInitAmcStartDate(e.target.value)}
+                          className="win-input"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-[2px]">
+                        <label htmlFor="client-init-amc-expiry">Expiry Date:</label>
+                        <input
+                          id="client-init-amc-expiry"
+                          type="date"
+                          value={initAmcExpiryDate}
+                          onChange={(e) => setInitAmcExpiryDate(e.target.value)}
+                          className="win-input"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-[2px]">
+                      <label htmlFor="client-init-amc-fee">Cycle Fee (INR):</label>
+                      <input
+                        id="client-init-amc-fee"
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={initAmcFee}
+                        onChange={(e) => setInitAmcFee(e.target.value)}
+                        className="win-input text-right"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-[2px]">
+                      <label htmlFor="client-init-amc-covered">Covered Services:</label>
+                      <textarea
+                        id="client-init-amc-covered"
+                        rows={2}
+                        value={initAmcCovered}
+                        onChange={(e) => setInitAmcCovered(e.target.value)}
+                        placeholder="One service per line"
+                        className="win-textarea"
+                      ></textarea>
+                    </div>
+                    <div className="flex flex-col gap-[2px]">
+                      <label htmlFor="client-init-amc-notes">AMC Notes:</label>
+                      <input
+                        id="client-init-amc-notes"
+                        type="text"
+                        value={initAmcNotes}
+                        onChange={(e) => setInitAmcNotes(e.target.value)}
+                        className="win-input"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )}
