@@ -14,6 +14,8 @@ import { RenewalsPage } from './pages/RenewalsPage';
 interface AlertsState {
   urgentRenewals: RenewalItem[];
   urgentRenewalsCount: number;
+  oneWeekAlerts?: RenewalItem[];
+  oneWeekAlertsCount?: number;
   openReminders: Reminder[];
   openRemindersCount: number;
 }

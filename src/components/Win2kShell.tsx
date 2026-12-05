@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { formatDate, todayIso, urgencyLabel } from '../lib/format';
+import {
+  buildSubscriptionAlertMessage,
+  buildWhatsAppAlertUrl,
+  daysUntil,
+  formatDate,
+  todayIso,
+  urgencyLabel,
+} from '../lib/format';
 import type { AuthUser, Reminder, RenewalItem } from '../lib/types';
 
 interface AlertsSummary {
   urgentRenewals: RenewalItem[];
   urgentRenewalsCount: number;
+  oneWeekAlerts?: RenewalItem[];
+  oneWeekAlertsCount?: number;
   openReminders: Reminder[];
   openRemindersCount: number;
 }
@@ -39,7 +48,9 @@ export function Win2kShell({
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertsRef = useRef<HTMLDivElement>(null);
 
-  const alertCount = (alerts?.urgentRenewalsCount ?? 0) + (alerts?.openRemindersCount ?? 0);
+  const oneWeekRenewals = alerts?.oneWeekAlerts ?? (alerts?.urgentRenewals ?? []).filter((r) => r.days_remaining <= 7);
+  const oneWeekReminders = (alerts?.openReminders ?? []).filter((rem) => daysUntil(rem.due_date) <= 7);
+  const alertCount = oneWeekRenewals.length + oneWeekReminders.length;
   const today = formatDate(todayIso());
 
   const isAllClients =
@@ -212,41 +223,85 @@ export function Win2kShell({
                 <button type="button" onClick={() => setAlertsOpen(false)} className="win-title-btn" aria-label="Close alerts">x</button>
               </div>
               <div className="win-sunken p-[4px] mt-[2px] max-h-64 overflow-y-auto space-y-[2px]">
-                {!alerts || (alerts.urgentRenewals.length === 0 && alerts.openReminders.length === 0) ? (
-                  <div className="p-2 text-center">No urgent renewals or reminders.</div>
+                {oneWeekRenewals.length === 0 && oneWeekReminders.length === 0 ? (
+                  <div className="p-2 text-center">No alerts due within 7 days.</div>
                 ) : (
                   <>
-                    {alerts.urgentRenewals.slice(0, 4).map((r) => {
+                    {oneWeekRenewals.slice(0, 6).map((r) => {
                       const u = urgencyLabel(r.days_remaining);
+                      const msg = buildSubscriptionAlertMessage({
+                        clientCompany: r.client_company,
+                        itemTitle: r.title,
+                        kindLabel: r.kind === 'domain' ? 'Domain/Hosting' : r.kind === 'amc' ? 'AMC' : 'Project',
+                        dueDate: r.due_date,
+                        daysRemaining: r.days_remaining,
+                      });
                       return (
-                        <Link
+                        <div
                           key={`r-${r.kind}-${r.id}`}
-                          to={`/clients/${r.client_id}`}
-                          onClick={() => setAlertsOpen(false)}
-                          className="block px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white border-b border-[#D4D0C8]"
+                          className="px-[4px] py-[3px] border-b border-[#D4D0C8] flex items-center justify-between gap-2"
                         >
-                          <div className="flex justify-between gap-2 font-bold">
-                            <span className="truncate">{r.title}</span>
-                            <span>{u.text}</span>
-                          </div>
-                          <div className="truncate">{r.client_company} — {formatDate(r.due_date)}</div>
-                        </Link>
+                          <Link
+                            to={`/clients/${r.client_id}`}
+                            onClick={() => setAlertsOpen(false)}
+                            className="flex-1 min-w-0 hover:underline"
+                          >
+                            <div className="flex justify-between gap-2 font-bold">
+                              <span className="truncate">{r.title}</span>
+                              <span className="shrink-0">{u.text}</span>
+                            </div>
+                            <div className="truncate">{r.client_company} — {formatDate(r.due_date)}</div>
+                          </Link>
+                          <a
+                            href={buildWhatsAppAlertUrl(msg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="win-btn win-btn-sm shrink-0"
+                            title="Send WhatsApp Alert to 7383149649"
+                          >
+                            WhatsApp
+                          </a>
+                        </div>
                       );
                     })}
-                    {alerts.openReminders.slice(0, 4).map((rem) => (
-                      <Link
-                        key={`rem-${rem.id}`}
-                        to={rem.client_id ? `/clients/${rem.client_id}` : '/'}
-                        onClick={() => setAlertsOpen(false)}
-                        className="block px-[4px] py-[2px] hover:bg-[#0A246A] hover:text-white border-b border-[#D4D0C8]"
-                      >
-                        <div className="flex justify-between gap-2 font-bold">
-                          <span className="truncate">{rem.title}</span>
-                          <span>{formatDate(rem.due_date)}</span>
+                    {oneWeekReminders.slice(0, 4).map((rem) => {
+                      const remDays = daysUntil(rem.due_date);
+                      const u = urgencyLabel(remDays);
+                      const msg = buildSubscriptionAlertMessage({
+                        clientCompany: rem.client_company || 'General',
+                        itemTitle: rem.title,
+                        kindLabel: 'Reminder',
+                        dueDate: rem.due_date,
+                        daysRemaining: remDays,
+                      });
+                      return (
+                        <div
+                          key={`rem-${rem.id}`}
+                          className="px-[4px] py-[3px] border-b border-[#D4D0C8] flex items-center justify-between gap-2"
+                        >
+                          <Link
+                            to={rem.client_id ? `/clients/${rem.client_id}` : '/'}
+                            onClick={() => setAlertsOpen(false)}
+                            className="flex-1 min-w-0 hover:underline"
+                          >
+                            <div className="flex justify-between gap-2 font-bold">
+                              <span className="truncate">{rem.title}</span>
+                              <span className="shrink-0">{u.text}</span>
+                            </div>
+                            <div className="truncate">{rem.client_company || 'General Reminder'} — {formatDate(rem.due_date)}</div>
+                          </Link>
+                          <a
+                            href={buildWhatsAppAlertUrl(msg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="win-btn win-btn-sm shrink-0"
+                            title="Send WhatsApp Alert to 7383149649"
+                          >
+                            WhatsApp
+                          </a>
                         </div>
-                        <div className="truncate">{rem.client_company || 'General Reminder'}</div>
-                      </Link>
-                    ))}
+                      );
+                    })}
                   </>
                 )}
               </div>

@@ -32,6 +32,7 @@ type Bindings = {
   DB: D1Database;
   ASSETS: Fetcher;
   SKIP_SEED?: string;
+  ALERT_WEBHOOK_URL?: string;
 };
 
 type Variables = {
@@ -823,4 +824,30 @@ app.all('*', async (c) => {
   return c.env.ASSETS.fetch(c.req.raw);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledEvent, env: Bindings): Promise<void> {
+    if (!env.ALERT_WEBHOOK_URL) return;
+    const { results: companies } = await env.DB.prepare('SELECT id FROM companies').all<{ id: number }>();
+    for (const comp of companies) {
+      const renewals = await listAllRenewals(env.DB, comp.id);
+      const dueSoon = renewals.filter((r) => r.days_remaining <= 7);
+      if (dueSoon.length === 0) continue;
+      await fetch(env.ALERT_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: '917383149649',
+          company_id: comp.id,
+          alerts: dueSoon.map((r) => ({
+            client: r.client_company,
+            item: r.title,
+            kind: r.kind,
+            due_date: r.due_date,
+            days_remaining: r.days_remaining,
+          })),
+        }),
+      });
+    }
+  },
+};
