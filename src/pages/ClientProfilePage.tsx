@@ -3,8 +3,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
-import { daysUntil, formatCurrency, formatDate, todayIso, urgencyLabel } from '../lib/format';
+import { addMonthsToDateIso, addYearsToDateIso, daysUntil, formatCurrency, formatDate, todayIso, urgencyLabel } from '../lib/format';
 import type {
+  AmcBillingCycle,
   AmcContract,
   ClientWithStats,
   DomainHosting,
@@ -55,10 +56,10 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
   const [svcForm, setSvcForm] = useState({ id: '', service_name: '', category: 'Development', service_date: today, status: 'Completed', notes: '' });
 
   const [amcOpen, setAmcOpen] = useState(false);
-  const [amcForm, setAmcForm] = useState({ id: '', plan_name: '', status: 'Active', start_date: '', expiry_date: '', annual_fee: '0', covered_services: '', notes: '' });
+  const [amcForm, setAmcForm] = useState({ id: '', plan_name: '', billing_cycle: 'Yearly' as AmcBillingCycle, status: 'Active', start_date: '', expiry_date: '', annual_fee: '0', covered_services: '', notes: '' });
 
   const [domOpen, setDomOpen] = useState(false);
-  const [domForm, setDomForm] = useState({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', expiry_date: '', renewal_cost: '0', auto_renew: false });
+  const [domForm, setDomForm] = useState({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', duration_years: '1', expiry_date: '', renewal_cost: '0', auto_renew: false });
 
   const [payOpen, setPayOpen] = useState(false);
   const [payForm, setPayForm] = useState({ id: '', status: 'Received', total_cost: '0', amount: '', payment_date: today, method: 'UPI', project_id: '', reference: '', notes: '' });
@@ -312,6 +313,25 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         </div>
       </div>
 
+      {(client.overdue_count > 0 || client.due_soon_count > 0) && (
+        <div className="win-groupbox mb-[8px] border-[#800000] bg-[#fff5f5]">
+          <div className="flex flex-wrap items-center justify-between gap-[6px]">
+            <div className="flex flex-wrap items-center gap-[6px]">
+              <span className="font-bold text-[#800000]">Renewal / Overdue Alert:</span>
+              {client.overdue_count > 0 && (
+                <StatusBadge label={`${client.overdue_count} Overdue`} tone="terracotta" />
+              )}
+              {client.due_soon_count > 0 && (
+                <StatusBadge label={`${client.due_soon_count} Expiring within 7 days`} tone="amber" />
+              )}
+            </div>
+            <span className="text-[11px] text-[#505050]">
+              Check AMC Plans, Domains &amp; Hosting, or Payments tabs for details.
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-[8px] mb-[8px]">
         <div className="lg:col-span-2 win-groupbox space-y-[4px]">
           <div className="font-bold border-b border-[#808080] pb-[3px] flex items-center justify-between">
@@ -549,7 +569,17 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
               <button
                 type="button"
                 onClick={() => {
-                  setAmcForm({ id: '', plan_name: '', status: 'Active', start_date: '', expiry_date: '', annual_fee: '0', covered_services: '', notes: '' });
+                  setAmcForm({
+                    id: '',
+                    plan_name: '',
+                    billing_cycle: 'Yearly',
+                    status: 'Active',
+                    start_date: today,
+                    expiry_date: addMonthsToDateIso(today, 12),
+                    annual_fee: '0',
+                    covered_services: '',
+                    notes: '',
+                  });
                   setAmcOpen(true);
                 }}
                 className="win-btn win-btn-sm"
@@ -562,6 +592,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                 <thead>
                   <tr>
                     <th>Plan Name</th>
+                    <th>Cycle</th>
                     <th>Status</th>
                     <th>Start Date</th>
                     <th>Expiry / Next Cycle</th>
@@ -572,7 +603,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                 </thead>
                 <tbody>
                   {amcs.length === 0 ? (
-                    <tr><td colSpan={7}>No AMC contract on file.</td></tr>
+                    <tr><td colSpan={8}>No AMC contract on file.</td></tr>
                   ) : (
                     amcs.map((a) => {
                       const days = a.expiry_date ? daysUntil(a.expiry_date) : null;
@@ -580,6 +611,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                       return (
                         <tr key={a.id}>
                           <td className="font-bold">{a.plan_name}</td>
+                          <td>{a.billing_cycle || 'Yearly'}</td>
                           <td><StatusBadge label={a.status} /></td>
                           <td className="tabular-nums">{formatDate(a.start_date)}</td>
                           <td className="tabular-nums">{formatDate(a.expiry_date)} {u ? `(${u.text})` : ''}</td>
@@ -593,6 +625,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                                   setAmcForm({
                                     id: String(a.id),
                                     plan_name: a.plan_name,
+                                    billing_cycle: (a.billing_cycle || 'Yearly') as AmcBillingCycle,
                                     status: a.status,
                                     start_date: a.start_date,
                                     expiry_date: a.expiry_date,
@@ -626,7 +659,17 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
               <button
                 type="button"
                 onClick={() => {
-                  setDomForm({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', expiry_date: '', renewal_cost: '0', auto_renew: false });
+                  setDomForm({
+                    id: '',
+                    type: 'Domain',
+                    domain_name: '',
+                    provider: '',
+                    plan_details: '',
+                    duration_years: '1',
+                    expiry_date: addYearsToDateIso(today, 1),
+                    renewal_cost: '0',
+                    auto_renew: false,
+                  });
                   setDomOpen(true);
                 }}
                 className="win-btn win-btn-sm"
@@ -642,6 +685,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Type</th>
                     <th>Provider</th>
                     <th>Plan</th>
+                    <th>Years</th>
                     <th>Expiry Date</th>
                     <th>Status</th>
                     <th className="text-right">Cost</th>
@@ -650,16 +694,18 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                 </thead>
                 <tbody>
                   {domains.length === 0 ? (
-                    <tr><td colSpan={8}>No domains or hosting records added yet.</td></tr>
+                    <tr><td colSpan={9}>No domains or hosting records added yet.</td></tr>
                   ) : (
                     domains.map((d) => {
                       const u = urgencyLabel(daysUntil(d.expiry_date));
+                      const yrs = d.duration_years || 1;
                       return (
                         <tr key={d.id}>
                           <td className="font-bold">{d.domain_name}</td>
                           <td>{d.type}</td>
                           <td>{d.provider || '—'}</td>
                           <td>{d.plan_details || '—'}</td>
+                          <td className="tabular-nums">{yrs} {yrs === 1 ? 'Yr' : 'Yrs'}</td>
                           <td className="tabular-nums">{formatDate(d.expiry_date)}</td>
                           <td><StatusBadge label={u.text} tone={u.tone} /></td>
                           <td className="text-right tabular-nums font-bold">{formatCurrency(d.renewal_cost)}</td>
@@ -674,6 +720,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                                     domain_name: d.domain_name,
                                     provider: d.provider,
                                     plan_details: d.plan_details,
+                                    duration_years: String(d.duration_years || 1),
                                     expiry_date: d.expiry_date,
                                     renewal_cost: String(d.renewal_cost),
                                     auto_renew: Boolean(d.auto_renew),
@@ -973,12 +1020,33 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         <form onSubmit={submitAmc} className="p-[8px] space-y-[5px]">
           <div className="flex items-center gap-[6px]"><label htmlFor="amc-plan" className="w-[92px] shrink-0">Plan Name *:</label><input id="amc-plan" type="text" required value={amcForm.plan_name} onChange={(e) => setAmcForm({ ...amcForm, plan_name: e.target.value })} className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]">
+            <label htmlFor="amc-cycle" className="w-[92px] shrink-0">Billing Cycle:</label>
+            <select
+              id="amc-cycle"
+              value={amcForm.billing_cycle}
+              onChange={(e) => {
+                const cycle = e.target.value as AmcBillingCycle;
+                const months = cycle === 'Monthly' ? 1 : cycle === 'Quarterly' ? 3 : 12;
+                const nextExp = !amcForm.id ? addMonthsToDateIso(amcForm.start_date || today, months) : amcForm.expiry_date;
+                setAmcForm({ ...amcForm, billing_cycle: cycle, expiry_date: nextExp });
+              }}
+              className="win-input flex-1"
+            >
+              <option value="Monthly">Monthly</option><option value="Quarterly">Quarterly</option><option value="Yearly">Yearly</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-[6px]">
             <label htmlFor="amc-status" className="w-[92px] shrink-0">Status:</label>
             <select id="amc-status" value={amcForm.status} onChange={(e) => setAmcForm({ ...amcForm, status: e.target.value })} className="win-input flex-1">
               <option value="Active">Active</option><option value="Expired">Expired</option><option value="Not Subscribed">Not Subscribed</option>
             </select>
           </div>
-          <div className="flex items-center gap-[6px]"><label htmlFor="amc-start" className="w-[92px] shrink-0">Start Date:</label><input id="amc-start" type="date" value={amcForm.start_date} onChange={(e) => setAmcForm({ ...amcForm, start_date: e.target.value })} className="win-input flex-1" /></div>
+          <div className="flex items-center gap-[6px]"><label htmlFor="amc-start" className="w-[92px] shrink-0">Start Date:</label><input id="amc-start" type="date" value={amcForm.start_date} onChange={(e) => {
+            const start = e.target.value;
+            const months = amcForm.billing_cycle === 'Monthly' ? 1 : amcForm.billing_cycle === 'Quarterly' ? 3 : 12;
+            const nextExp = !amcForm.id ? addMonthsToDateIso(start || today, months) : amcForm.expiry_date;
+            setAmcForm({ ...amcForm, start_date: start, expiry_date: nextExp });
+          }} className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="amc-expiry" className="w-[92px] shrink-0">Expiry Date:</label><input id="amc-expiry" type="date" value={amcForm.expiry_date} onChange={(e) => setAmcForm({ ...amcForm, expiry_date: e.target.value })} className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="amc-fee" className="w-[92px] shrink-0">Cycle Fee (INR):</label><input id="amc-fee" type="number" min={0} value={amcForm.annual_fee} onChange={(e) => setAmcForm({ ...amcForm, annual_fee: e.target.value })} className="win-input flex-1 text-right" /></div>
           <div className="flex items-start gap-[6px]"><label htmlFor="amc-covered" className="w-[92px] shrink-0 pt-[2px]">Covered:</label><textarea id="amc-covered" rows={3} value={amcForm.covered_services} onChange={(e) => setAmcForm({ ...amcForm, covered_services: e.target.value })} placeholder="One service per line" className="win-textarea flex-1"></textarea></div>
@@ -1001,6 +1069,23 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-name" className="w-[92px] shrink-0">Domain *:</label><input id="dom-name" type="text" required value={domForm.domain_name} onChange={(e) => setDomForm({ ...domForm, domain_name: e.target.value })} placeholder="example.in" className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-provider" className="w-[92px] shrink-0">Provider:</label><input id="dom-provider" type="text" value={domForm.provider} onChange={(e) => setDomForm({ ...domForm, provider: e.target.value })} className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-plan" className="w-[92px] shrink-0">Plan:</label><input id="dom-plan" type="text" value={domForm.plan_details} onChange={(e) => setDomForm({ ...domForm, plan_details: e.target.value })} className="win-input flex-1" /></div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="dom-years" className="w-[92px] shrink-0">Years:</label>
+            <select
+              id="dom-years"
+              value={domForm.duration_years}
+              onChange={(e) => {
+                const yrs = e.target.value;
+                const nextExp = !domForm.id ? addYearsToDateIso(today, Number(yrs || 1)) : domForm.expiry_date;
+                setDomForm({ ...domForm, duration_years: yrs, expiry_date: nextExp });
+              }}
+              className="win-input flex-1"
+            >
+              {[1, 2, 3, 4, 5, 10].map((y) => (
+                <option key={y} value={y}>{y} {y === 1 ? 'Year' : 'Years'}</option>
+              ))}
+            </select>
+          </div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-expiry" className="w-[92px] shrink-0">Expiry Date *:</label><input id="dom-expiry" type="date" required value={domForm.expiry_date} onChange={(e) => setDomForm({ ...domForm, expiry_date: e.target.value })} className="win-input flex-1" /></div>
           <div className="flex items-center gap-[6px]"><label htmlFor="dom-cost" className="w-[92px] shrink-0">Cost (INR):</label><input id="dom-cost" type="number" min={0} value={domForm.renewal_cost} onChange={(e) => setDomForm({ ...domForm, renewal_cost: e.target.value })} className="win-input flex-1 text-right" /></div>
           <div className="flex items-center gap-[6px]">

@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
-import { formatCurrency, todayIso } from '../lib/format';
-import type { ClientWithStats } from '../lib/types';
+import { addMonthsToDateIso, addYearsToDateIso, formatCurrency, todayIso } from '../lib/format';
+import type { AmcBillingCycle, ClientWithStats } from '../lib/types';
 
 interface ClientsPageProps {
   onStatus: (msg: string, isErr?: boolean) => void;
@@ -41,10 +41,12 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
   const [initMethod, setInitMethod] = useState('UPI');
   const [initDomainName, setInitDomainName] = useState('');
   const [initDomainProvider, setInitDomainProvider] = useState('');
+  const [initDomainYears, setInitDomainYears] = useState('1');
   const [initDomainCost, setInitDomainCost] = useState('0');
   const [initDomainExpiry, setInitDomainExpiry] = useState('');
   const [initAmcEnabled, setInitAmcEnabled] = useState(false);
   const [initAmcPlanName, setInitAmcPlanName] = useState('');
+  const [initAmcCycle, setInitAmcCycle] = useState<AmcBillingCycle>('Yearly');
   const [initAmcStatus, setInitAmcStatus] = useState<'Active' | 'Expired' | 'Not Subscribed'>('Active');
   const [initAmcStartDate, setInitAmcStartDate] = useState('');
   const [initAmcExpiryDate, setInitAmcExpiryDate] = useState('');
@@ -97,13 +99,16 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
     setInitMethod('UPI');
     setInitDomainName('');
     setInitDomainProvider('');
+    setInitDomainYears('1');
     setInitDomainCost('0');
     setInitDomainExpiry('');
     setInitAmcEnabled(false);
     setInitAmcPlanName('');
+    setInitAmcCycle('Yearly');
     setInitAmcStatus('Active');
-    setInitAmcStartDate(todayIso());
-    setInitAmcExpiryDate('');
+    const today = todayIso();
+    setInitAmcStartDate(today);
+    setInitAmcExpiryDate(addMonthsToDateIso(today, 12));
     setInitAmcFee('0');
     setInitAmcCovered('');
     setInitAmcNotes('');
@@ -153,10 +158,12 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
         initial_payment_method: initMethod,
         initial_domain_name: initDomainName,
         initial_domain_provider: initDomainProvider,
+        initial_domain_years: Number(initDomainYears || 1),
         initial_domain_cost: Number(initDomainCost || 0),
         initial_domain_expiry: initDomainExpiry,
         initial_amc_enabled: initAmcEnabled,
         initial_amc_plan_name: initAmcPlanName,
+        initial_amc_billing_cycle: initAmcCycle,
         initial_amc_status: initAmcStatus,
         initial_amc_start_date: initAmcStartDate,
         initial_amc_expiry_date: initAmcExpiryDate,
@@ -352,15 +359,16 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                 <th>Email</th>
                 <th>Services</th>
                 <th>Status</th>
+                <th>Alerts</th>
                 {duesOnly && <th className="text-right">Pending Dues</th>}
                 <th className="text-right w-[1%]" style={{ padding: '2px 8px' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={duesOnly ? 8 : 7}>Loading clients...</td></tr>
+                <tr><td colSpan={duesOnly ? 9 : 8}>Loading clients...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={duesOnly ? 8 : 7}>No clients match your filters.</td></tr>
+                <tr><td colSpan={duesOnly ? 9 : 8}>No clients match your filters.</td></tr>
               ) : (
                 filtered.map((c) => (
                   <tr
@@ -376,6 +384,20 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                     <td>{c.email || '—'}</td>
                     <td>{c.services_summary || '—'}</td>
                     <td><StatusBadge label={c.status} /></td>
+                    <td className="whitespace-nowrap">
+                      {c.overdue_count > 0 || c.due_soon_count > 0 ? (
+                        <div className="inline-flex items-center gap-[4px]">
+                          {c.overdue_count > 0 && (
+                            <StatusBadge label={`${c.overdue_count} Overdue`} tone="terracotta" />
+                          )}
+                          {c.due_soon_count > 0 && (
+                            <StatusBadge label={`${c.due_soon_count} Due ≤7d`} tone="amber" />
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[#505050]">—</span>
+                      )}
+                    </td>
                     {duesOnly && (
                       <td className="text-right tabular-nums whitespace-nowrap font-bold">
                         {c.pending_dues > 0 ? formatCurrency(c.pending_dues) : 'Settled'}
@@ -496,17 +518,47 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                 <div className="grid grid-cols-2 gap-[6px]">
                   <div className="flex flex-col gap-[2px]">
                     <label htmlFor="client-init-domain">Domain:</label>
-                    <input id="client-init-domain" type="text" value={initDomainName} onChange={(e) => setInitDomainName(e.target.value)} placeholder="example.com" className="win-input" />
+                    <input
+                      id="client-init-domain"
+                      type="text"
+                      value={initDomainName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setInitDomainName(val);
+                        if (val.trim() && !initDomainExpiry) {
+                          setInitDomainExpiry(addYearsToDateIso(todayIso(), Number(initDomainYears || 1)));
+                        }
+                      }}
+                      placeholder="example.com"
+                      className="win-input"
+                    />
                   </div>
                   <div className="flex flex-col gap-[2px]">
                     <label htmlFor="client-init-provider">Provider:</label>
                     <input id="client-init-provider" type="text" value={initDomainProvider} onChange={(e) => setInitDomainProvider(e.target.value)} placeholder="GoDaddy, Namecheap..." className="win-input" />
                   </div>
                   <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-domain-years">Years:</label>
+                    <select
+                      id="client-init-domain-years"
+                      value={initDomainYears}
+                      onChange={(e) => {
+                        const yrs = e.target.value;
+                        setInitDomainYears(yrs);
+                        setInitDomainExpiry(addYearsToDateIso(todayIso(), Number(yrs || 1)));
+                      }}
+                      className="win-input"
+                    >
+                      {[1, 2, 3, 4, 5, 10].map((y) => (
+                        <option key={y} value={y}>{y} {y === 1 ? 'Year' : 'Years'}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
                     <label htmlFor="client-init-domain-cost">Domain Cost (INR):</label>
                     <input id="client-init-domain-cost" type="number" min={0} step={100} value={initDomainCost} onChange={(e) => setInitDomainCost(e.target.value)} className="win-input text-right" />
                   </div>
-                  <div className="flex flex-col gap-[2px]">
+                  <div className="flex flex-col gap-[2px] col-span-2">
                     <label htmlFor="client-init-domain-expiry">
                       Expiry Date{initDomainName.trim() ? ' *' : ''}:
                     </label>
@@ -563,6 +615,24 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                         />
                       </div>
                       <div className="flex flex-col gap-[2px]">
+                        <label htmlFor="client-init-amc-cycle">Billing Cycle:</label>
+                        <select
+                          id="client-init-amc-cycle"
+                          value={initAmcCycle}
+                          onChange={(e) => {
+                            const cycle = e.target.value as AmcBillingCycle;
+                            setInitAmcCycle(cycle);
+                            const months = cycle === 'Monthly' ? 1 : cycle === 'Quarterly' ? 3 : 12;
+                            setInitAmcExpiryDate(addMonthsToDateIso(initAmcStartDate || todayIso(), months));
+                          }}
+                          className="win-input"
+                        >
+                          <option value="Monthly">Monthly</option>
+                          <option value="Quarterly">Quarterly</option>
+                          <option value="Yearly">Yearly</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-[2px]">
                         <label htmlFor="client-init-amc-status">Status:</label>
                         <select
                           id="client-init-amc-status"
@@ -581,7 +651,12 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
                           id="client-init-amc-start"
                           type="date"
                           value={initAmcStartDate}
-                          onChange={(e) => setInitAmcStartDate(e.target.value)}
+                          onChange={(e) => {
+                            const start = e.target.value;
+                            setInitAmcStartDate(start);
+                            const months = initAmcCycle === 'Monthly' ? 1 : initAmcCycle === 'Quarterly' ? 3 : 12;
+                            setInitAmcExpiryDate(addMonthsToDateIso(start || todayIso(), months));
+                          }}
                           className="win-input"
                         />
                       </div>

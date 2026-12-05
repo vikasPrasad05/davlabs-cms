@@ -321,7 +321,20 @@ function addDaysToIso(dateStr: string, days: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-function nextAmcCycle(startStr: string, expiryStr: string): { nextStart: string; nextExpiry: string } {
+function nextAmcCycle(
+  startStr: string,
+  expiryStr: string,
+  billingCycle?: string
+): { nextStart: string; nextExpiry: string } {
+  if (billingCycle === 'Monthly') {
+    return { nextStart: expiryStr, nextExpiry: addMonthsIso(expiryStr, 1) };
+  }
+  if (billingCycle === 'Quarterly') {
+    return { nextStart: expiryStr, nextExpiry: addMonthsIso(expiryStr, 3) };
+  }
+  if (billingCycle === 'Yearly') {
+    return { nextStart: expiryStr, nextExpiry: addMonthsIso(expiryStr, 12) };
+  }
   if (!startStr) {
     return { nextStart: expiryStr, nextExpiry: addMonthsIso(expiryStr, 1) };
   }
@@ -375,7 +388,7 @@ export async function processAutoRenewAmcs(db: D1Database, companyId: number): P
           )
           .run();
       }
-      const next = nextAmcCycle(curStart, curExpiry);
+      const next = nextAmcCycle(curStart, curExpiry, amc.billing_cycle);
       curStart = next.nextStart;
       curExpiry = next.nextExpiry;
     }
@@ -402,7 +415,13 @@ export async function listClientsWithStats(
     amc_expiry_date: string | null;
     next_domain_expiry: string | null;
     next_domain_name: string | null;
+    overdue_count: number;
+    due_soon_count: number;
   };
+
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const weekEnd = addDaysToIso(today, 7);
 
   const { results: rows } = await db
     .prepare(
@@ -423,13 +442,22 @@ export async function listClientsWithStats(
         (SELECT a.status FROM amc_contracts a WHERE a.client_id = c.id ORDER BY a.expiry_date DESC LIMIT 1) AS amc_status,
         (SELECT a.expiry_date FROM amc_contracts a WHERE a.client_id = c.id ORDER BY a.expiry_date DESC LIMIT 1) AS amc_expiry_date,
         (SELECT d.expiry_date FROM domains_hosting d WHERE d.client_id = c.id ORDER BY d.expiry_date ASC LIMIT 1) AS next_domain_expiry,
-        (SELECT d.domain_name FROM domains_hosting d WHERE d.client_id = c.id ORDER BY d.expiry_date ASC LIMIT 1) AS next_domain_name
+        (SELECT d.domain_name FROM domains_hosting d WHERE d.client_id = c.id ORDER BY d.expiry_date ASC LIMIT 1) AS next_domain_name,
+        (
+          COALESCE((SELECT COUNT(*) FROM domains_hosting d WHERE d.client_id = c.id AND d.expiry_date != '' AND d.expiry_date < ?), 0) +
+          COALESCE((SELECT COUNT(*) FROM amc_contracts a WHERE a.client_id = c.id AND (a.status = 'Expired' OR (a.status = 'Active' AND a.expiry_date != '' AND a.expiry_date < ?))), 0) +
+          COALESCE((SELECT COUNT(*) FROM payments pay WHERE pay.client_id = c.id AND pay.status = 'Pending' AND pay.reference LIKE 'AMC-%' AND pay.due_date != '' AND pay.due_date <= ?), 0)
+        ) AS overdue_count,
+        (
+          COALESCE((SELECT COUNT(*) FROM domains_hosting d WHERE d.client_id = c.id AND d.expiry_date >= ? AND d.expiry_date <= ?), 0) +
+          COALESCE((SELECT COUNT(*) FROM amc_contracts a WHERE a.client_id = c.id AND a.status = 'Active' AND a.expiry_date >= ? AND a.expiry_date <= ?), 0)
+        ) AS due_soon_count
       FROM clients c
       WHERE c.company_id = ?
       ORDER BY c.updated_at DESC, c.id DESC
     `
     )
-    .bind(companyId)
+    .bind(today, today, today, today, weekEnd, today, weekEnd, companyId)
     .all<ClientRow>();
 
   let results: ClientWithStats[] = rows.map((r) => {
@@ -456,6 +484,8 @@ export async function listClientsWithStats(
       amc_status: r.amc_status ?? 'Not Subscribed',
       next_renewal_date: nextDate,
       next_renewal_label: nextLabel,
+      overdue_count: Number(r.overdue_count ?? 0),
+      due_soon_count: Number(r.due_soon_count ?? 0),
     };
   });
 
@@ -586,7 +616,7 @@ export async function listAllRenewals(db: D1Database, companyId: number): Promis
       client_company: d.client_company,
       client_status: d.client_status,
       title: d.domain_name,
-      subtitle: `${d.type} • ${d.provider || 'Provider not set'}`,
+      subtitle: `${d.type} (${d.duration_years || 1} Yr${(d.duration_years || 1) > 1 ? 's' : ''}) • ${d.provider || 'Provider not set'}`,
       due_date: d.expiry_date,
       days_remaining: daysUntil(d.expiry_date),
       cost: d.renewal_cost,
@@ -603,7 +633,7 @@ export async function listAllRenewals(db: D1Database, companyId: number): Promis
       client_company: a.client_company,
       client_status: a.client_status,
       title: a.plan_name,
-      subtitle: `AMC Contract • ${a.status}`,
+      subtitle: `${a.billing_cycle || 'Yearly'} AMC • ${a.status}`,
       due_date: a.expiry_date,
       days_remaining: daysUntil(a.expiry_date),
       cost: a.annual_fee,
@@ -740,6 +770,9 @@ export async function getDashboardSummary(db: D1Database, companyId: number) {
   const totalPendingDues = clients.reduce((sum, c) => sum + c.pending_dues, 0);
 
   const urgentRenewals = renewals.filter((r) => r.days_remaining <= 30);
+  const oneWeekAlerts = renewals.filter((r) => r.days_remaining <= 7);
+  const overdueCount = renewals.filter((r) => r.days_remaining < 0).length;
+  const clientsWithAlerts = clients.filter((c) => c.overdue_count > 0 || c.due_soon_count > 0);
 
   return {
     totalClients,
@@ -752,6 +785,10 @@ export async function getDashboardSummary(db: D1Database, companyId: number) {
     totalPendingDues,
     urgentRenewals: urgentRenewals.slice(0, 6),
     urgentRenewalsCount: urgentRenewals.length,
+    oneWeekAlerts: oneWeekAlerts.slice(0, 8),
+    oneWeekAlertsCount: oneWeekAlerts.length,
+    overdueCount,
+    clientsWithAlerts: clientsWithAlerts.slice(0, 8),
     openReminders: reminders.slice(0, 6),
     openRemindersCount: reminders.length,
     recentPayments: payments.filter((p) => p.status === 'Received').slice(0, 5),

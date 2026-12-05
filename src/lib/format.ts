@@ -66,3 +66,20 @@ export function addDaysIso(days: number): string {
   return `${y}-${m}-${day}`;
 }
 
+export function addMonthsToDateIso(baseDateStr: string, months: number): string {
+  const base = baseDateStr && /^\d{4}-\d{2}-\d{2}$/.test(baseDateStr) ? baseDateStr : todayIso();
+  const [y, m, d] = base.split('-').map(Number);
+  const target = new Date(y, m - 1 + months, d);
+  if (target.getMonth() !== ((m - 1 + months) % 12 + 12) % 12) {
+    target.setDate(0);
+  }
+  const yy = target.getFullYear();
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function addYearsToDateIso(baseDateStr: string, years: number): string {
+  return addMonthsToDateIso(baseDateStr, years * 12);
+}
+

@@ -2,6 +2,7 @@ export type ClientStatus = 'Active' | 'Onboarding' | 'On Hold' | 'Completed';
 export type ProjectStatus = 'Planning' | 'In Progress' | 'Review' | 'Completed' | 'On Hold';
 export type ServiceStatus = 'Completed' | 'In Progress' | 'Scheduled';
 export type AmcStatus = 'Active' | 'Expired' | 'Not Subscribed';
+export type AmcBillingCycle = 'Monthly' | 'Quarterly' | 'Yearly';
 export type AssetType = 'Domain' | 'Hosting' | 'Domain & Hosting' | 'SSL / Email';
 export type PaymentMethod = 'UPI' | 'Bank Transfer' | 'Card' | 'Cash' | 'Cheque' | 'Other';
 export type PaymentStatus = 'Received' | 'Pending';
@@ -44,6 +45,8 @@ export interface ClientWithStats extends Client {
   amc_expiry_date: string | null;
   next_renewal_date: string | null;
   next_renewal_label: string | null;
+  overdue_count: number;
+  due_soon_count: number;
 }
 
 export interface Project {
@@ -74,6 +77,7 @@ export interface AmcContract {
   id: number;
   client_id: number;
   plan_name: string;
+  billing_cycle?: AmcBillingCycle;
   status: AmcStatus;
   start_date: string;
   expiry_date: string;
@@ -91,6 +95,7 @@ export interface DomainHosting {
   provider: string;
   plan_details: string;
   expiry_date: string;
+  duration_years?: number;
   renewal_cost: number;
   auto_renew: number;
   notes: string;

@@ -18,6 +18,10 @@ interface DashboardSummary {
   totalPendingDues: number;
   urgentRenewals: RenewalItem[];
   urgentRenewalsCount: number;
+  oneWeekAlerts?: RenewalItem[];
+  oneWeekAlertsCount?: number;
+  overdueCount?: number;
+  clientsWithAlerts?: ClientWithStats[];
   openReminders: Reminder[];
   openRemindersCount: number;
   recentPayments: Payment[];
@@ -129,14 +133,80 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
           </div>
         </Link>
 
-        <Link to="/renewals" className="win-groupbox block">
-          <div className="font-bold">Renewals (30 Days)</div>
+        <Link to="/renewals?window=urgent" className="win-groupbox block">
+          <div className="font-bold">Alerts (≤7d &amp; Overdue)</div>
           <div className="mt-[3px] flex items-baseline justify-between">
-            <span className="font-bold tabular-nums">{summary.urgentRenewalsCount}</span>
-            <span>{summary.openRemindersCount} Reminders</span>
+            <span className="font-bold tabular-nums text-[#800000]">
+              {summary.oneWeekAlertsCount ?? summary.urgentRenewalsCount}
+            </span>
+            <span>{summary.overdueCount ?? 0} Overdue • {summary.urgentRenewalsCount} (30d)</span>
           </div>
         </Link>
       </div>
+
+      {((summary.clientsWithAlerts && summary.clientsWithAlerts.length > 0) ||
+        (summary.oneWeekAlerts && summary.oneWeekAlerts.length > 0)) && (
+        <section className="win-groupbox space-y-[6px] mb-[8px] border-[#800000] bg-[#fff5f5]">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-[#800000]">
+              1-Week Expiry &amp; Overdue Alerts (Per Client)
+            </span>
+            <Link to="/renewals?window=urgent" className="win-btn win-btn-sm">View Urgent</Link>
+          </div>
+          {summary.clientsWithAlerts && summary.clientsWithAlerts.length > 0 && (
+            <div className="flex flex-wrap gap-[6px]">
+              {summary.clientsWithAlerts.map((c) => (
+                <Link
+                  key={c.id}
+                  to={`/clients/${c.id}`}
+                  className="win-raised px-[8px] py-[4px] inline-flex items-center gap-[6px]"
+                >
+                  <span className="font-bold">{c.company}</span>
+                  {c.overdue_count > 0 && (
+                    <StatusBadge label={`${c.overdue_count} Overdue`} tone="terracotta" />
+                  )}
+                  {c.due_soon_count > 0 && (
+                    <StatusBadge label={`${c.due_soon_count} Due ≤7d`} tone="amber" />
+                  )}
+                </Link>
+              ))}
+            </div>
+          )}
+          {summary.oneWeekAlerts && summary.oneWeekAlerts.length > 0 && (
+            <div className="win-grid-wrap">
+              <table className="win-grid">
+                <thead>
+                  <tr>
+                    <th>Client</th>
+                    <th>Item</th>
+                    <th>Details</th>
+                    <th>Due Date</th>
+                    <th className="text-right">Alert</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.oneWeekAlerts.map((item) => {
+                    const u = urgencyLabel(item.days_remaining);
+                    return (
+                      <tr
+                        key={`alert-${item.kind}-${item.id}`}
+                        className="cursor-pointer"
+                        onClick={() => navigate(`/clients/${item.client_id}`)}
+                      >
+                        <td className="font-bold">{item.client_company}</td>
+                        <td>{item.title}</td>
+                        <td>{item.subtitle}</td>
+                        <td className="tabular-nums">{formatDate(item.due_date)}</td>
+                        <td className="text-right"><StatusBadge label={u.text} tone={u.tone} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-[8px]">
         <div className="lg:col-span-2 space-y-[8px]">

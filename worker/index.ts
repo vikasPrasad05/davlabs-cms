@@ -316,21 +316,30 @@ app.post('/api/clients', async (c) => {
   if (d.initial_domain_name) {
     await db
       .prepare(
-        "INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, expiry_date, renewal_cost, auto_renew, notes) VALUES (?, ?, 'Domain', ?, ?, '', ?, ?, 0, 'Added during client onboarding')"
+        "INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, expiry_date, duration_years, renewal_cost, auto_renew, notes) VALUES (?, ?, 'Domain', ?, ?, '', ?, ?, ?, 0, 'Added during client onboarding')"
       )
-      .bind(companyId, clientId, d.initial_domain_name, d.initial_domain_provider, d.initial_domain_expiry, d.initial_domain_cost)
+      .bind(
+        companyId,
+        clientId,
+        d.initial_domain_name,
+        d.initial_domain_provider,
+        d.initial_domain_expiry,
+        d.initial_domain_years,
+        d.initial_domain_cost
+      )
       .run();
   }
 
   if (d.initial_amc_enabled && d.initial_amc_plan_name) {
     await db
       .prepare(
-        'INSERT INTO amc_contracts (company_id, client_id, plan_name, status, start_date, expiry_date, annual_fee, covered_services, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO amc_contracts (company_id, client_id, plan_name, billing_cycle, status, start_date, expiry_date, annual_fee, covered_services, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         companyId,
         clientId,
         d.initial_amc_plan_name,
+        d.initial_amc_billing_cycle,
         d.initial_amc_status,
         d.initial_amc_start_date || today,
         d.initial_amc_expiry_date,
@@ -506,8 +515,8 @@ app.post('/api/amc', async (c) => {
   const d = parsed.data;
   const db = c.env.DB;
   const res = await db
-    .prepare('INSERT INTO amc_contracts (company_id, client_id, plan_name, status, start_date, expiry_date, annual_fee, covered_services, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(companyId, d.client_id, d.plan_name, d.status, d.start_date, d.expiry_date, d.annual_fee, d.covered_services, d.notes)
+    .prepare('INSERT INTO amc_contracts (company_id, client_id, plan_name, billing_cycle, status, start_date, expiry_date, annual_fee, covered_services, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(companyId, d.client_id, d.plan_name, d.billing_cycle, d.status, d.start_date, d.expiry_date, d.annual_fee, d.covered_services, d.notes)
     .run();
   await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ? AND company_id = ?").bind(d.client_id, companyId).run();
   await processAutoRenewAmcs(db, companyId);
@@ -523,8 +532,8 @@ app.patch('/api/amc/:id', async (c) => {
   const d = parsed.data;
   const db = c.env.DB;
   const res = await db
-    .prepare('UPDATE amc_contracts SET plan_name = ?, status = ?, start_date = ?, expiry_date = ?, annual_fee = ?, covered_services = ?, notes = ? WHERE id = ? AND company_id = ?')
-    .bind(d.plan_name, d.status, d.start_date, d.expiry_date, d.annual_fee, d.covered_services, d.notes, id, companyId)
+    .prepare('UPDATE amc_contracts SET plan_name = ?, billing_cycle = ?, status = ?, start_date = ?, expiry_date = ?, annual_fee = ?, covered_services = ?, notes = ? WHERE id = ? AND company_id = ?')
+    .bind(d.plan_name, d.billing_cycle, d.status, d.start_date, d.expiry_date, d.annual_fee, d.covered_services, d.notes, id, companyId)
     .run();
   if (res.meta.changes === 0) return c.json({ error: 'AMC not found' }, 404);
   await processAutoRenewAmcs(db, companyId);
@@ -548,8 +557,8 @@ app.post('/api/domains', async (c) => {
   const d = parsed.data;
   const db = c.env.DB;
   const res = await db
-    .prepare('INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, expiry_date, renewal_cost, auto_renew, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(companyId, d.client_id, d.type, d.domain_name, d.provider, d.plan_details, d.expiry_date, d.renewal_cost, d.auto_renew, d.notes)
+    .prepare('INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, expiry_date, duration_years, renewal_cost, auto_renew, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(companyId, d.client_id, d.type, d.domain_name, d.provider, d.plan_details, d.expiry_date, d.duration_years, d.renewal_cost, d.auto_renew, d.notes)
     .run();
   await db.prepare("UPDATE clients SET updated_at = datetime('now') WHERE id = ? AND company_id = ?").bind(d.client_id, companyId).run();
   return c.json({ id: Number(res.meta.last_row_id) }, 201);
@@ -563,8 +572,8 @@ app.patch('/api/domains/:id', async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid domain' }, 400);
   const d = parsed.data;
   const res = await c.env.DB
-    .prepare('UPDATE domains_hosting SET type = ?, domain_name = ?, provider = ?, plan_details = ?, expiry_date = ?, renewal_cost = ?, auto_renew = ?, notes = ? WHERE id = ? AND company_id = ?')
-    .bind(d.type, d.domain_name, d.provider, d.plan_details, d.expiry_date, d.renewal_cost, d.auto_renew, d.notes, id, companyId)
+    .prepare('UPDATE domains_hosting SET type = ?, domain_name = ?, provider = ?, plan_details = ?, expiry_date = ?, duration_years = ?, renewal_cost = ?, auto_renew = ?, notes = ? WHERE id = ? AND company_id = ?')
+    .bind(d.type, d.domain_name, d.provider, d.plan_details, d.expiry_date, d.duration_years, d.renewal_cost, d.auto_renew, d.notes, id, companyId)
     .run();
   if (res.meta.changes === 0) return c.json({ error: 'Record not found' }, 404);
   return c.json({ ok: true });

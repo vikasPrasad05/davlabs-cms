@@ -155,6 +155,16 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
         await db.prepare(`ALTER TABLE ${table} ADD COLUMN company_id INTEGER NOT NULL DEFAULT 1`).run();
       }
     }
+
+    const amcCols = await db.prepare('PRAGMA table_info(amc_contracts)').all<{ name: string }>();
+    if (amcCols.results.length > 0 && !amcCols.results.some((c) => c.name === 'billing_cycle')) {
+      await db.prepare("ALTER TABLE amc_contracts ADD COLUMN billing_cycle TEXT NOT NULL DEFAULT 'Yearly'").run();
+    }
+
+    const domCols = await db.prepare('PRAGMA table_info(domains_hosting)').all<{ name: string }>();
+    if (domCols.results.length > 0 && !domCols.results.some((c) => c.name === 'duration_years')) {
+      await db.prepare('ALTER TABLE domains_hosting ADD COLUMN duration_years INTEGER NOT NULL DEFAULT 1').run();
+    }
   }
 
   if (!skipSeed) {
