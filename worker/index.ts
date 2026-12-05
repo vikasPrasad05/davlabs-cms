@@ -313,6 +313,15 @@ app.post('/api/clients', async (c) => {
       .run();
   }
 
+  if (d.initial_domain_name) {
+    await db
+      .prepare(
+        "INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, expiry_date, renewal_cost, auto_renew, notes) VALUES (?, ?, 'Domain', ?, ?, '', ?, ?, 0, 'Added during client onboarding')"
+      )
+      .bind(companyId, clientId, d.initial_domain_name, d.initial_domain_provider, d.initial_domain_expiry, d.initial_domain_cost)
+      .run();
+  }
+
   return c.json({ id: clientId }, 201);
 });
 

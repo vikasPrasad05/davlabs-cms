@@ -39,6 +39,10 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
   const [initTotalCost, setInitTotalCost] = useState('0');
   const [initPaidAmt, setInitPaidAmt] = useState('0');
   const [initMethod, setInitMethod] = useState('UPI');
+  const [initDomainName, setInitDomainName] = useState('');
+  const [initDomainProvider, setInitDomainProvider] = useState('');
+  const [initDomainCost, setInitDomainCost] = useState('0');
+  const [initDomainExpiry, setInitDomainExpiry] = useState('');
 
   async function load() {
     setLoading(true);
@@ -83,6 +87,10 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
     setInitTotalCost('0');
     setInitPaidAmt('0');
     setInitMethod('UPI');
+    setInitDomainName('');
+    setInitDomainProvider('');
+    setInitDomainCost('0');
+    setInitDomainExpiry('');
     setModalOpen(true);
   }
 
@@ -127,6 +135,10 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
         initial_total_cost: Number(initTotalCost || 0),
         initial_paid_amount: Number(initPaidAmt || 0),
         initial_payment_method: initMethod,
+        initial_domain_name: initDomainName,
+        initial_domain_provider: initDomainProvider,
+        initial_domain_cost: Number(initDomainCost || 0),
+        initial_domain_expiry: initDomainExpiry,
       };
       if (editId) {
         await apiRequest(`/api/clients/${editId}`, 'PATCH', payload);
@@ -430,29 +442,62 @@ export function ClientsPage({ onStatus, refreshKey }: ClientsPageProps) {
           </div>
 
           {!editId && (
-            <div className="win-groupbox space-y-[5px] mt-[4px]">
-              <div className="font-bold">Payment Details (Optional)</div>
-              <div className="grid grid-cols-3 gap-[6px]">
-                <div className="flex flex-col gap-[2px]">
-                  <label htmlFor="client-init-total">Total Cost (INR):</label>
-                  <input id="client-init-total" type="number" min={0} step={100} value={initTotalCost} onChange={(e) => setInitTotalCost(e.target.value)} className="win-input text-right" />
-                </div>
-                <div className="flex flex-col gap-[2px]">
-                  <label htmlFor="client-init-paid">Paid Now (INR):</label>
-                  <input id="client-init-paid" type="number" min={0} step={100} value={initPaidAmt} onChange={(e) => setInitPaidAmt(e.target.value)} className="win-input text-right" />
-                </div>
-                <div className="flex flex-col gap-[2px]">
-                  <label htmlFor="client-init-method">Method:</label>
-                  <select id="client-init-method" value={initMethod} onChange={(e) => setInitMethod(e.target.value)} className="win-input">
-                    <option value="UPI">UPI</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                    <option value="Cash">Cash</option>
-                    <option value="Card">Card</option>
-                    <option value="Cheque">Cheque</option>
-                  </select>
+            <>
+              <div className="win-groupbox space-y-[5px] mt-[4px]">
+                <div className="font-bold">Payment Details (Optional)</div>
+                <div className="grid grid-cols-3 gap-[6px]">
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-total">Total Cost (INR):</label>
+                    <input id="client-init-total" type="number" min={0} step={100} value={initTotalCost} onChange={(e) => setInitTotalCost(e.target.value)} className="win-input text-right" />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-paid">Paid Now (INR):</label>
+                    <input id="client-init-paid" type="number" min={0} step={100} value={initPaidAmt} onChange={(e) => setInitPaidAmt(e.target.value)} className="win-input text-right" />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-method">Method:</label>
+                    <select id="client-init-method" value={initMethod} onChange={(e) => setInitMethod(e.target.value)} className="win-input">
+                      <option value="UPI">UPI</option>
+                      <option value="Bank Transfer">Bank Transfer</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Card">Card</option>
+                      <option value="Cheque">Cheque</option>
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
+
+              <div className="win-groupbox space-y-[5px] mt-[4px]">
+                <div className="font-bold">Domain Details (Optional)</div>
+                <div className="grid grid-cols-2 gap-[6px]">
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-domain">Domain:</label>
+                    <input id="client-init-domain" type="text" value={initDomainName} onChange={(e) => setInitDomainName(e.target.value)} placeholder="example.com" className="win-input" />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-provider">Provider:</label>
+                    <input id="client-init-provider" type="text" value={initDomainProvider} onChange={(e) => setInitDomainProvider(e.target.value)} placeholder="GoDaddy, Namecheap..." className="win-input" />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-domain-cost">Domain Cost (INR):</label>
+                    <input id="client-init-domain-cost" type="number" min={0} step={100} value={initDomainCost} onChange={(e) => setInitDomainCost(e.target.value)} className="win-input text-right" />
+                  </div>
+                  <div className="flex flex-col gap-[2px]">
+                    <label htmlFor="client-init-domain-expiry">
+                      Expiry Date{initDomainName.trim() ? ' *' : ''}:
+                    </label>
+                    <input
+                      id="client-init-domain-expiry"
+                      type="date"
+                      required={Boolean(initDomainName.trim())}
+                      value={initDomainExpiry}
+                      onChange={(e) => setInitDomainExpiry(e.target.value)}
+                      className="win-input"
+                    />
+                  </div>
+                </div>
+              </div>
+            </>
           )}
 
           <div className="flex items-start gap-[6px]">

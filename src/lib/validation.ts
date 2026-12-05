@@ -1,22 +1,36 @@
 import { z } from 'zod';
 
-export const clientSchema = z.object({
-  name: z.string().trim().min(1, 'Contact name is required').max(120),
-  company: z.string().trim().min(1, 'Company name is required').max(160),
-  email: z.string().trim().max(160).optional().default(''),
-  phone: z.string().trim().max(40).optional().default(''),
-  whatsapp: z.string().trim().max(40).optional().default(''),
-  address: z.string().trim().max(240).optional().default(''),
-  status: z.enum(['Active', 'Onboarding', 'On Hold', 'Completed']).default('Active'),
-  services_summary: z.string().trim().max(300).optional().default(''),
-  notes: z.string().trim().max(2000).optional().default(''),
-  initial_total_cost: z.coerce.number().min(0).optional().default(0),
-  initial_paid_amount: z.coerce.number().min(0).optional().default(0),
-  initial_payment_method: z
-    .enum(['UPI', 'Bank Transfer', 'Card', 'Cash', 'Cheque', 'Other'])
-    .optional()
-    .default('UPI'),
-});
+export const clientSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Contact name is required').max(120),
+    company: z.string().trim().min(1, 'Company name is required').max(160),
+    email: z.string().trim().max(160).optional().default(''),
+    phone: z.string().trim().max(40).optional().default(''),
+    whatsapp: z.string().trim().max(40).optional().default(''),
+    address: z.string().trim().max(240).optional().default(''),
+    status: z.enum(['Active', 'Onboarding', 'On Hold', 'Completed']).default('Active'),
+    services_summary: z.string().trim().max(300).optional().default(''),
+    notes: z.string().trim().max(2000).optional().default(''),
+    initial_total_cost: z.coerce.number().min(0).optional().default(0),
+    initial_paid_amount: z.coerce.number().min(0).optional().default(0),
+    initial_payment_method: z
+      .enum(['UPI', 'Bank Transfer', 'Card', 'Cash', 'Cheque', 'Other'])
+      .optional()
+      .default('UPI'),
+    initial_domain_name: z.string().trim().max(160).optional().default(''),
+    initial_domain_provider: z.string().trim().max(120).optional().default(''),
+    initial_domain_cost: z.coerce.number().min(0).optional().default(0),
+    initial_domain_expiry: z.string().trim().max(20).optional().default(''),
+  })
+  .superRefine((data, ctx) => {
+    if (data.initial_domain_name && !data.initial_domain_expiry) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Domain expiry date is required when adding a domain',
+        path: ['initial_domain_expiry'],
+      });
+    }
+  });
 
 export const projectSchema = z.object({
   client_id: z.coerce.number().int().positive(),
