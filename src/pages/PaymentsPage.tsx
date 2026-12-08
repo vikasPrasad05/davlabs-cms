@@ -390,8 +390,8 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
                       <td>{isPending ? '—' : p.method}</td>
                       <td>{p.reference || '—'}</td>
                       <td>{p.notes || '—'}</td>
-                      <td className="text-right tabular-nums font-bold">
-                        {isPending ? formatCurrency(p.amount) : `+${formatCurrency(p.amount)}`}
+                      <td className={`text-right tabular-nums font-bold ${isPending ? 'text-[#800000]' : 'text-[#008000]'}`}>
+                        {isPending ? `-${formatCurrency(p.amount)}` : `+${formatCurrency(p.amount)}`}
                       </td>
                       <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
                         <div className="inline-flex items-center justify-end gap-[6px]">

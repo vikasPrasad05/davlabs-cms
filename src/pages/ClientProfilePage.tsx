@@ -829,8 +829,8 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                           <td>{isPending ? '—' : pay.method}</td>
                           <td>{pay.reference || '—'}</td>
                           <td>{pay.notes || '—'}</td>
-                          <td className="text-right tabular-nums font-bold">
-                            {isPending ? formatCurrency(pay.amount) : `+${formatCurrency(pay.amount)}`}
+                          <td className={`text-right tabular-nums font-bold ${isPending ? 'text-[#800000]' : 'text-[#008000]'}`}>
+                            {isPending ? `-${formatCurrency(pay.amount)}` : `+${formatCurrency(pay.amount)}`}
                           </td>
                           <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
                             <div className="inline-flex items-center justify-end gap-[6px]">
