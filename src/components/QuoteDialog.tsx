@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import davlabsLogo from '../assets/davlabs-logo.jpg?inline';
 import { WinDialog } from './WinDialog';
 import { addDaysIso, formatCurrency, formatDate, todayIso } from '../lib/format';
@@ -11,6 +11,14 @@ interface QuoteItem {
   rate: number;
 }
 
+interface CompanyProfile {
+  logoDataUrl: string;
+  logoSubtitle: string;
+  address: string;
+  tagline: string;
+  contact: string;
+}
+
 interface QuoteDialogProps {
   open: boolean;
   onClose: () => void;
@@ -19,13 +27,41 @@ interface QuoteDialogProps {
   onStatus?: (msg: string, isErr?: boolean) => void;
 }
 
-const FIXED_COMPANY = {
-  name: 'DAVLABS SOLUTIONS',
+const STORAGE_KEY = 'davlabs_quote_company_profile_v1';
+
+const DEFAULT_COMPANY_PROFILE: CompanyProfile = {
+  logoDataUrl: davlabsLogo,
+  logoSubtitle: 'Solution',
   address:
     'H.O 111, Sadiani Plaza, Near Telephone Exchange, Opp Vimal Arced, Char Rasta, GIDC, Vapi - 396 195, Gujarat, India.',
   tagline: 'Software Development • Web Solutions • Digital Services',
   contact: '+91 7383149649',
-} as const;
+};
+
+function loadSavedCompanyProfile(): CompanyProfile {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_COMPANY_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<CompanyProfile>;
+    return {
+      logoDataUrl: parsed.logoDataUrl || DEFAULT_COMPANY_PROFILE.logoDataUrl,
+      logoSubtitle: parsed.logoSubtitle ?? DEFAULT_COMPANY_PROFILE.logoSubtitle,
+      address: parsed.address ?? DEFAULT_COMPANY_PROFILE.address,
+      tagline: parsed.tagline ?? DEFAULT_COMPANY_PROFILE.tagline,
+      contact: parsed.contact ?? DEFAULT_COMPANY_PROFILE.contact,
+    };
+  } catch {
+    return DEFAULT_COMPANY_PROFILE;
+  }
+}
+
+function saveCompanyProfile(profile: CompanyProfile) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -38,6 +74,9 @@ function escapeHtml(str: string): string {
 
 export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteDialogProps) {
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
+  const [company, setCompany] = useState<CompanyProfile>(() => loadSavedCompanyProfile());
+  const [showCompanyEditor, setShowCompanyEditor] = useState(false);
+
   const [quoteNo, setQuoteNo] = useState('');
   const [quoteDate, setQuoteDate] = useState(todayIso());
   const [validUntil, setValidUntil] = useState(addDaysIso(15));
@@ -51,12 +90,15 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
   );
 
   const printFrameRef = useRef<HTMLIFrameElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open || !project) return;
     const today = todayIso();
     const compactDate = today.replaceAll('-', '');
     setTab('edit');
+    setCompany(loadSavedCompanyProfile());
+    setShowCompanyEditor(false);
     setQuoteNo(`QT-${compactDate}-${project.id}`);
     setQuoteDate(today);
     setValidUntil(addDaysIso(15));
@@ -82,6 +124,45 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
   const taxPct = Math.max(0, Number(taxPercent || 0));
   const taxAmt = Math.round((taxableAmt * taxPct) / 100);
   const grandTotal = taxableAmt + taxAmt;
+
+  function updateCompany(patch: Partial<CompanyProfile>) {
+    setCompany((prev) => {
+      const next = { ...prev, ...patch };
+      saveCompanyProfile(next);
+      return next;
+    });
+  }
+
+  function handleLogoSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onStatus?.('Please select a valid image file (PNG, JPG, SVG, WebP).', true);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      onStatus?.('Logo file is too large (max 2 MB).', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateCompany({ logoDataUrl: reader.result });
+        onStatus?.(`Company logo updated (${file.name}).`);
+      }
+    };
+    reader.onerror = () => {
+      onStatus?.('Failed to read selected logo file.', true);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function resetCompanyToDefault() {
+    setCompany(DEFAULT_COMPANY_PROFILE);
+    saveCompanyProfile(DEFAULT_COMPANY_PROFILE);
+    onStatus?.('Company logo and details reset to DAVLABS default.');
+  }
 
   function addItem() {
     setItems((prev) => [
@@ -169,6 +250,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
     .brand-logo {
       height: 52px;
       width: auto;
+      max-width: 220px;
       object-fit: contain;
       display: block;
       margin: 0 auto 2px;
@@ -310,12 +392,12 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
   <div class="header">
     <div class="brand">
       <div class="brand-lockup">
-        <img src="${davlabsLogo}" alt="${escapeHtml(FIXED_COMPANY.name)}" class="brand-logo" />
-        <div class="brand-sub">Solution</div>
+        <img src="${company.logoDataUrl}" alt="Company Logo" class="brand-logo" />
+        ${company.logoSubtitle.trim() ? `<div class="brand-sub">${escapeHtml(company.logoSubtitle.trim())}</div>` : ''}
       </div>
-      <p class="brand-address">${escapeHtml(FIXED_COMPANY.address)}</p>
-      <p>${escapeHtml(FIXED_COMPANY.tagline)}</p>
-      <p>${escapeHtml(FIXED_COMPANY.contact)}</p>
+      ${company.address.trim() ? `<p class="brand-address">${escapeHtml(company.address.trim())}</p>` : ''}
+      ${company.tagline.trim() ? `<p>${escapeHtml(company.tagline.trim())}</p>` : ''}
+      ${company.contact.trim() ? `<p>${escapeHtml(company.contact.trim())}</p>` : ''}
     </div>
     <div class="quote-badge">
       <h2>QUOTATION</h2>
@@ -459,21 +541,108 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
 
         {tab === 'edit' ? (
           <div className="space-y-[6px]">
-            <div className="win-sunken bg-white px-[8px] py-[6px] flex items-center justify-between gap-[10px]">
-              <div className="flex items-center gap-[10px] min-w-0">
-                <img
-                  src={davlabsLogo}
-                  alt={FIXED_COMPANY.name}
-                  className="h-[32px] w-auto object-contain shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="font-bold text-[#0A246A] truncate">{FIXED_COMPANY.name}</div>
-                  <div className="text-[11px] text-[#404040] truncate">
-                    {FIXED_COMPANY.tagline} • {FIXED_COMPANY.contact}
+            <div className="win-sunken bg-white px-[8px] py-[6px] space-y-[6px]">
+              <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                <div className="flex items-center gap-[10px] min-w-0">
+                  <img
+                    src={company.logoDataUrl}
+                    alt="Company Logo"
+                    className="h-[34px] w-auto max-w-[120px] object-contain shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0A246A] truncate">
+                      {company.logoSubtitle.trim() || 'Company Header'}
+                    </div>
+                    <div className="text-[11px] text-[#404040] truncate">
+                      {company.tagline} {company.contact ? `• ${company.contact}` : ''}
+                    </div>
                   </div>
                 </div>
+                <div className="flex items-center gap-[4px] shrink-0">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => logoInputRef.current?.click()}
+                    className="win-btn win-btn-sm"
+                  >
+                    Select Logo...
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCompanyEditor((v) => !v)}
+                    className="win-btn win-btn-sm"
+                  >
+                    {showCompanyEditor ? 'Hide Company' : 'Edit Company'}
+                  </button>
+                </div>
               </div>
-              <span className="text-[10px] text-[#808080] shrink-0">Fixed Header</span>
+
+              {showCompanyEditor && (
+                <div className="pt-[6px] border-t border-[#D4D0C8] space-y-[4px]">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-[6px]">
+                    <div className="flex items-center gap-[4px]">
+                      <label htmlFor="qt-csub" className="w-[82px] shrink-0">Logo Title:</label>
+                      <input
+                        id="qt-csub"
+                        type="text"
+                        value={company.logoSubtitle}
+                        onChange={(e) => updateCompany({ logoSubtitle: e.target.value })}
+                        placeholder="e.g. Solution (optional)"
+                        className="win-input flex-1 min-w-0"
+                      />
+                    </div>
+                    <div className="flex items-center gap-[4px]">
+                      <label htmlFor="qt-ccon" className="w-[82px] shrink-0">Contact:</label>
+                      <input
+                        id="qt-ccon"
+                        type="text"
+                        value={company.contact}
+                        onChange={(e) => updateCompany({ contact: e.target.value })}
+                        placeholder="Phone / Email"
+                        className="win-input flex-1 min-w-0"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-[4px]">
+                    <label htmlFor="qt-ctag" className="w-[82px] shrink-0">Services:</label>
+                    <input
+                      id="qt-ctag"
+                      type="text"
+                      value={company.tagline}
+                      onChange={(e) => updateCompany({ tagline: e.target.value })}
+                      className="win-input flex-1 min-w-0"
+                    />
+                  </div>
+                  <div className="flex items-center gap-[4px]">
+                    <label htmlFor="qt-caddr" className="w-[82px] shrink-0">Address:</label>
+                    <input
+                      id="qt-caddr"
+                      type="text"
+                      value={company.address}
+                      onChange={(e) => updateCompany({ address: e.target.value })}
+                      className="win-input flex-1 min-w-0"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-[2px]">
+                    <span className="text-[10px] text-[#404040]">
+                      Saved automatically for all future quotations.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetCompanyToDefault}
+                      className="win-btn win-btn-sm"
+                    >
+                      Reset to DAVLABS
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px]">
