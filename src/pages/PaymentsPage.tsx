@@ -167,7 +167,7 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
             Total Billed: <strong className="tabular-nums">{formatCurrency(totalCostSum)}</strong>
           </div>
           <div className="win-status-panel px-[8px] py-[3px]">
-            Received: <strong className="tabular-nums">{formatCurrency(totalReceivedSum)}</strong>
+            Received: <strong className="tabular-nums text-[#008000]">+{formatCurrency(totalReceivedSum)}</strong>
           </div>
           <div className="win-status-panel px-[8px] py-[3px]">
             Bill Outstanding: <strong className="tabular-nums">{formatCurrency(totalBillOutstanding)}</strong>
@@ -176,7 +176,7 @@ export function PaymentsPage({ onStatus, refreshKey }: PaymentsPageProps) {
             AMC Due: <strong className="tabular-nums">{formatCurrency(totalAmcOutstanding)}</strong>
           </div>
           <Link to="/expenses" className="win-status-panel px-[8px] py-[3px] hover:underline">
-            Expenses: <strong className="tabular-nums text-[#800000]">{formatCurrency(totalExpenses)}</strong>
+            Expenses: <strong className="tabular-nums text-[#800000]">-{formatCurrency(totalExpenses)}</strong>
           </Link>
           <div className="win-status-panel px-[8px] py-[3px]">
             Net Profit:{' '}

@@ -166,22 +166,22 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
         <div className="flex flex-wrap items-center gap-[16px]">
           <div>
             <div className="text-[11px] text-[#404040]">Total Received</div>
-            <div className="font-bold text-[14px] tabular-nums text-[#008000]">{formatCurrency(totalReceived)}</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#008000]">+{formatCurrency(totalReceived)}</div>
           </div>
           <div className="win-sep-v h-[24px]"></div>
           <div>
             <div className="text-[11px] text-[#404040]">Client Expenses</div>
-            <div className="font-bold text-[14px] tabular-nums text-[#800000]">{formatCurrency(clientExpensesSum)}</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#800000]">-{formatCurrency(clientExpensesSum)}</div>
           </div>
           <div className="win-sep-v h-[24px]"></div>
           <div>
             <div className="text-[11px] text-[#404040]">Company Expenses</div>
-            <div className="font-bold text-[14px] tabular-nums text-[#800000]">{formatCurrency(companyExpensesSum)}</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#800000]">-{formatCurrency(companyExpensesSum)}</div>
           </div>
           <div className="win-sep-v h-[24px]"></div>
           <div>
             <div className="text-[11px] text-[#404040]">Total Expenses</div>
-            <div className="font-bold text-[14px] tabular-nums text-[#800000]">{formatCurrency(totalExpenses)}</div>
+            <div className="font-bold text-[14px] tabular-nums text-[#800000]">-{formatCurrency(totalExpenses)}</div>
           </div>
           <div className="win-sep-v h-[24px]"></div>
           <div>
@@ -275,7 +275,7 @@ export function ExpensesPage({ onStatus, refreshKey }: ExpensesPageProps) {
                     <td>{exp.category}</td>
                     <td className="font-bold">{exp.title}</td>
                     <td className="text-right tabular-nums font-bold text-[#800000]">
-                      {formatCurrency(exp.amount)}
+                      -{formatCurrency(exp.amount)}
                     </td>
                     <td>{exp.notes || '—'}</td>
                     <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>

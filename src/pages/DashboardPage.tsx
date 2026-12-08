@@ -122,7 +122,7 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
           <div className="font-bold">Pending Dues</div>
           <div className="mt-[3px] flex items-baseline justify-between">
             <span className="font-bold tabular-nums">{formatCurrency(summary.totalPendingDues)}</span>
-            <span className="tabular-nums">Rec: {formatCurrency(summary.totalReceived)}</span>
+            <span className="tabular-nums text-[#008000]">Rec: +{formatCurrency(summary.totalReceived)}</span>
           </div>
         </Link>
 
@@ -136,7 +136,7 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
             >
               {formatCurrency(summary.netProfit)}
             </span>
-            <span className="tabular-nums text-[#800000]">Exp: {formatCurrency(summary.totalExpenses)}</span>
+            <span className="tabular-nums text-[#800000]">Exp: -{formatCurrency(summary.totalExpenses)}</span>
           </div>
         </Link>
 
@@ -307,7 +307,7 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
                         <td className="font-bold">{c.company}</td>
                         <td>{c.name}</td>
                         <td className="text-right tabular-nums">{formatCurrency(c.total_project_cost)}</td>
-                        <td className="text-right tabular-nums">{formatCurrency(c.amount_received)}</td>
+                        <td className="text-right tabular-nums text-[#008000] font-bold">+{formatCurrency(c.amount_received)}</td>
                         <td className="text-right tabular-nums font-bold">{formatCurrency(c.pending_dues)}</td>
                       </tr>
                     ))
@@ -383,7 +383,7 @@ export function DashboardPage({ onStatus, onAlerts, refreshKey }: DashboardPageP
                       >
                         <td className="font-bold">{p.client_company}</td>
                         <td className="tabular-nums">{formatDate(p.payment_date)}</td>
-                        <td className="text-right tabular-nums font-bold">+{formatCurrency(p.amount)}</td>
+                        <td className="text-right tabular-nums font-bold text-[#008000]">+{formatCurrency(p.amount)}</td>
                       </tr>
                     ))
                   )}

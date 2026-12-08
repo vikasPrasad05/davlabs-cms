@@ -400,7 +400,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
             </div>
             <div className="flex justify-between">
               <span>Amount Received:</span>
-              <span className="tabular-nums font-bold">{formatCurrency(client.amount_received)}</span>
+              <span className="tabular-nums font-bold text-[#008000]">+{formatCurrency(client.amount_received)}</span>
             </div>
             {client.amc_outstanding > 0 && (
               <div className="flex justify-between">
@@ -415,7 +415,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
             </div>
             <div className="flex justify-between">
               <span>Total Expenses:</span>
-              <span className="tabular-nums font-bold text-[#800000]">{formatCurrency(client.total_expenses)}</span>
+              <span className="tabular-nums font-bold text-[#800000]">-{formatCurrency(client.total_expenses)}</span>
             </div>
             <div className="flex justify-between font-bold">
               <span>Net Profit:</span>
@@ -923,7 +923,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           <section className="space-y-[6px]">
             <div className="flex items-center justify-between">
               <span className="font-bold">
-                Client Expenses ({formatCurrency(client.total_expenses)}) • Net Profit:{' '}
+                Client Expenses (<span className="text-[#800000]">-{formatCurrency(client.total_expenses)}</span>) • Net Profit:{' '}
                 <span className={client.net_profit >= 0 ? 'text-[#008000]' : 'text-[#800000]'}>
                   {formatCurrency(client.net_profit)}
                 </span>
@@ -960,7 +960,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                         <td className="tabular-nums">{formatDate(exp.expense_date)}</td>
                         <td>{exp.category}</td>
                         <td className="font-bold">{exp.title}</td>
-                        <td className="text-right tabular-nums font-bold text-[#800000]">{formatCurrency(exp.amount)}</td>
+                        <td className="text-right tabular-nums font-bold text-[#800000]">-{formatCurrency(exp.amount)}</td>
                         <td>{exp.notes || '—'}</td>
                         <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
                           <div className="inline-flex items-center gap-[4px]">
