@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { QuoteDialog } from '../components/QuoteDialog';
 import { StatusBadge } from '../components/StatusBadge';
 import { WinDialog } from '../components/WinDialog';
 import { apiRequest } from '../lib/api';
@@ -61,6 +62,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
 
   const [projOpen, setProjOpen] = useState(false);
   const [projForm, setProjForm] = useState({ id: '', name: '', description: '', status: 'In Progress', progress: '0', cost: '0', start_date: '', deadline: '' });
+  const [quoteProject, setQuoteProject] = useState<Project | null>(null);
 
   const [svcOpen, setSvcOpen] = useState(false);
   const [svcForm, setSvcForm] = useState({ id: '', service_name: '', category: 'Development', service_date: today, status: 'Completed', notes: '' });
@@ -482,7 +484,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th className="text-right">Cost</th>
                     <th>Start</th>
                     <th>Deadline</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -498,8 +500,15 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                         <td className="text-right tabular-nums font-bold">{formatCurrency(p.cost)}</td>
                         <td className="tabular-nums">{formatDate(p.start_date)}</td>
                         <td className="tabular-nums">{formatDate(p.deadline)}</td>
-                        <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
-                          <div className="inline-flex items-center justify-end gap-[6px]">
+                        <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
+                          <div className="inline-flex items-center gap-[4px]">
+                            <button
+                              type="button"
+                              onClick={() => setQuoteProject(p)}
+                              className="win-btn win-btn-sm"
+                            >
+                              Gen-Quote
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -555,7 +564,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Category</th>
                     <th>Status</th>
                     <th>Notes</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -569,8 +578,8 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                         <td>{s.category}</td>
                         <td><StatusBadge label={s.status} /></td>
                         <td>{s.notes || '—'}</td>
-                        <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
-                          <div className="inline-flex items-center justify-end gap-[6px]">
+                        <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
+                          <div className="inline-flex items-center gap-[4px]">
                             <button
                               type="button"
                               onClick={() => {
@@ -636,7 +645,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Expiry / Next Cycle</th>
                     <th className="text-right">Fee</th>
                     <th>Covered Services</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -728,7 +737,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Expiry Date</th>
                     <th>Status</th>
                     <th className="text-right">Cost</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -801,7 +810,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Reference</th>
                     <th>Notes</th>
                     <th className="text-right">Amount</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -877,7 +886,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Due Date</th>
                     <th>Priority</th>
                     <th>Notes</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -939,7 +948,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                     <th>Title</th>
                     <th className="text-right">Amount</th>
                     <th>Notes</th>
-                    <th className="text-right">Actions</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -953,8 +962,8 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                         <td className="font-bold">{exp.title}</td>
                         <td className="text-right tabular-nums font-bold text-[#800000]">{formatCurrency(exp.amount)}</td>
                         <td>{exp.notes || '—'}</td>
-                        <td className="text-right whitespace-nowrap" style={{ padding: '4px 8px' }}>
-                          <div className="inline-flex items-center justify-end gap-[6px]">
+                        <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
+                          <div className="inline-flex items-center gap-[4px]">
                             <button
                               type="button"
                               onClick={() => {
@@ -1227,6 +1236,13 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           </div>
         </form>
       </WinDialog>
+      <QuoteDialog
+        open={quoteProject !== null}
+        onClose={() => setQuoteProject(null)}
+        client={client}
+        project={quoteProject}
+        onStatus={onStatus}
+      />
     </>
   );
 }

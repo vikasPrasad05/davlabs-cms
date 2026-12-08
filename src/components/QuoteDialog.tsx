@@ -1,0 +1,664 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import davlabsLogo from '../assets/davlabs-logo.jpg?inline';
+import { WinDialog } from './WinDialog';
+import { addDaysIso, formatCurrency, formatDate, todayIso } from '../lib/format';
+import type { ClientWithStats, Project } from '../lib/types';
+
+interface QuoteItem {
+  id: string;
+  description: string;
+  qty: number;
+  rate: number;
+}
+
+interface QuoteDialogProps {
+  open: boolean;
+  onClose: () => void;
+  client: ClientWithStats;
+  project: Project | null;
+  onStatus?: (msg: string, isErr?: boolean) => void;
+}
+
+const FIXED_COMPANY = {
+  name: 'DAVLABS SOLUTIONS',
+  address:
+    'H.O 111, Sadiani Plaza, Near Telephone Exchange, Opp Vimal Arced, Char Rasta, GIDC, Vapi - 396 195, Gujarat, India.',
+  tagline: 'Software Development • Web Solutions • Digital Services',
+  contact: '+91 7383149649',
+} as const;
+
+function escapeHtml(str: string): string {
+  return str
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteDialogProps) {
+  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
+  const [quoteNo, setQuoteNo] = useState('');
+  const [quoteDate, setQuoteDate] = useState(todayIso());
+  const [validUntil, setValidUntil] = useState(addDaysIso(15));
+
+  const [subject, setSubject] = useState('');
+  const [items, setItems] = useState<QuoteItem[]>([]);
+  const [discount, setDiscount] = useState('0');
+  const [taxPercent, setTaxPercent] = useState('0');
+  const [terms, setTerms] = useState(
+    '1. 50% advance payment required to initiate the project.\n2. Remaining 50% payable upon completion & before final handover.\n3. This quotation is valid for 15 days from the date of issue.\n4. Any additional features outside the agreed scope will be billed separately.'
+  );
+
+  const printFrameRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    if (!open || !project) return;
+    const today = todayIso();
+    const compactDate = today.replaceAll('-', '');
+    setTab('edit');
+    setQuoteNo(`QT-${compactDate}-${project.id}`);
+    setQuoteDate(today);
+    setValidUntil(addDaysIso(15));
+    setSubject(`Quotation for ${project.name}`);
+    setItems([
+      {
+        id: `item-${project.id}-1`,
+        description: project.description ? `${project.name} — ${project.description}` : project.name,
+        qty: 1,
+        rate: Number(project.cost || 0),
+      },
+    ]);
+    setDiscount('0');
+    setTaxPercent('0');
+  }, [open, project]);
+
+  const subtotal = useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0), 0),
+    [items]
+  );
+  const discountAmt = Math.max(0, Number(discount || 0));
+  const taxableAmt = Math.max(0, subtotal - discountAmt);
+  const taxPct = Math.max(0, Number(taxPercent || 0));
+  const taxAmt = Math.round((taxableAmt * taxPct) / 100);
+  const grandTotal = taxableAmt + taxAmt;
+
+  function addItem() {
+    setItems((prev) => [
+      ...prev,
+      { id: `item-${Date.now()}-${prev.length + 1}`, description: '', qty: 1, rate: 0 },
+    ]);
+  }
+
+  function updateItem(id: string, patch: Partial<QuoteItem>) {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }
+
+  function removeItem(id: string) {
+    setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
+  }
+
+  function buildPrintableHtml(): string {
+    const rowsHtml = items
+      .map((it, idx) => {
+        const lineTotal = Number(it.qty || 0) * Number(it.rate || 0);
+        return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td>${escapeHtml(it.description || '—')}</td>
+            <td style="text-align:right;">${Number(it.qty || 0)}</td>
+            <td style="text-align:right;">${escapeHtml(formatCurrency(it.rate))}</td>
+            <td style="text-align:right;font-weight:700;">${escapeHtml(formatCurrency(lineTotal))}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const clientContactLines = [
+      client.company ? `<strong>${escapeHtml(client.company)}</strong>` : '',
+      client.name ? `Attn: ${escapeHtml(client.name)}` : '',
+      client.phone ? `Phone: ${escapeHtml(client.phone)}` : '',
+      client.email ? `Email: ${escapeHtml(client.email)}` : '',
+      client.address ? escapeHtml(client.address) : '',
+    ]
+      .filter(Boolean)
+      .join('<br/>');
+
+    const termsHtml = escapeHtml(terms).replaceAll('\n', '<br/>');
+
+    return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(quoteNo)} - ${escapeHtml(client.company || client.name)}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    body {
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      color: #111827;
+      margin: 0;
+      padding: 46px 40px 32px;
+      font-size: 13px;
+      line-height: 1.5;
+      background: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #0A246A;
+      padding-bottom: 16px;
+      margin-bottom: 22px;
+    }
+    .brand-lockup {
+      display: inline-block;
+      text-align: center;
+      margin-bottom: 4px;
+    }
+    .brand-logo {
+      height: 52px;
+      width: auto;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto 2px;
+    }
+    .brand-sub {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0A246A;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      line-height: 1.1;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      color: #4B5563;
+      font-size: 12px;
+    }
+    .brand-address {
+      max-width: 380px;
+      line-height: 1.4;
+    }
+    .quote-badge {
+      text-align: right;
+    }
+    .quote-badge h2 {
+      margin: 0;
+      font-size: 22px;
+      color: #0A246A;
+      letter-spacing: 1px;
+    }
+    .quote-meta {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #374151;
+    }
+    .two-col {
+      display: flex;
+      justify-content: space-between;
+      gap: 32px;
+      margin-bottom: 20px;
+    }
+    .info-block {
+      flex: 1;
+      padding: 2px 0;
+    }
+    .info-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #0A246A;
+      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+    }
+    .subject {
+      margin-bottom: 16px;
+      padding: 8px 12px;
+      background: #EFF6FF;
+      border-left: 3px solid #0A246A;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+    }
+    th {
+      background: #0A246A;
+      color: #ffffff;
+      font-weight: 600;
+      padding: 9px 10px;
+      text-align: left;
+      font-size: 12px;
+    }
+    td {
+      border-bottom: 1px solid #E5E7EB;
+      padding: 9px 10px;
+      vertical-align: top;
+    }
+    .totals-wrap {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 24px;
+    }
+    .totals {
+      width: 280px;
+    }
+    .totals-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      color: #374151;
+    }
+    .totals-row.grand {
+      margin-top: 4px;
+      background: #0A246A;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 8px 10px;
+    }
+    .terms {
+      padding-top: 10px;
+      font-size: 12px;
+      color: #374151;
+    }
+    .terms h4 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      color: #111827;
+      text-transform: uppercase;
+    }
+    .footer {
+      margin-top: auto;
+      padding-top: 48px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      font-size: 12px;
+      color: #4B5563;
+    }
+    .sig-line {
+      border-top: 1px solid #6B7280;
+      width: 180px;
+      text-align: center;
+      padding-top: 5px;
+      color: #111827;
+      font-weight: 600;
+    }
+    @media print {
+      body {
+        padding: 18mm 16mm 14mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-lockup">
+        <img src="${davlabsLogo}" alt="${escapeHtml(FIXED_COMPANY.name)}" class="brand-logo" />
+        <div class="brand-sub">Solution</div>
+      </div>
+      <p class="brand-address">${escapeHtml(FIXED_COMPANY.address)}</p>
+      <p>${escapeHtml(FIXED_COMPANY.tagline)}</p>
+      <p>${escapeHtml(FIXED_COMPANY.contact)}</p>
+    </div>
+    <div class="quote-badge">
+      <h2>QUOTATION</h2>
+      <div class="quote-meta">
+        <div><strong>Quote #:</strong> ${escapeHtml(quoteNo)}</div>
+        <div><strong>Date:</strong> ${escapeHtml(formatDate(quoteDate))}</div>
+        <div><strong>Valid Until:</strong> ${escapeHtml(formatDate(validUntil))}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="info-block">
+      <div class="info-title">Prepared For</div>
+      <div>${clientContactLines}</div>
+    </div>
+    <div class="info-block">
+      <div class="info-title">Project Details</div>
+      <div><strong>Project:</strong> ${escapeHtml(project?.name || '—')}</div>
+      ${project?.start_date ? `<div><strong>Start Date:</strong> ${escapeHtml(formatDate(project.start_date))}</div>` : ''}
+      ${project?.deadline ? `<div><strong>Target Deadline:</strong> ${escapeHtml(formatDate(project.deadline))}</div>` : ''}
+      <div><strong>Status:</strong> ${escapeHtml(project?.status || '—')}</div>
+    </div>
+  </div>
+
+  <div class="subject">Subject: ${escapeHtml(subject)}</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:44px;text-align:center;">#</th>
+        <th>Description</th>
+        <th style="width:65px;text-align:right;">Qty</th>
+        <th style="width:110px;text-align:right;">Rate</th>
+        <th style="width:120px;text-align:right;">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+
+  <div class="totals-wrap">
+    <div class="totals">
+      <div class="totals-row">
+        <span>Subtotal</span>
+        <span>${escapeHtml(formatCurrency(subtotal))}</span>
+      </div>
+      ${
+        discountAmt > 0
+          ? `<div class="totals-row"><span>Discount</span><span>- ${escapeHtml(formatCurrency(discountAmt))}</span></div>`
+          : ''
+      }
+      ${
+        taxPct > 0
+          ? `<div class="totals-row"><span>Tax / GST (${taxPct}%)</span><span>${escapeHtml(formatCurrency(taxAmt))}</span></div>`
+          : ''
+      }
+      <div class="totals-row grand">
+        <span>Grand Total</span>
+        <span>${escapeHtml(formatCurrency(grandTotal))}</span>
+      </div>
+    </div>
+  </div>
+
+  ${
+    terms.trim()
+      ? `<div class="terms"><h4>Terms &amp; Conditions</h4><div>${termsHtml}</div></div>`
+      : ''
+  }
+
+  <div class="footer">
+    <div>Thank you for your business!</div>
+    <div class="sig-line">Authorized Signatory</div>
+  </div>
+</body>
+</html>`;
+  }
+
+  function handlePrint() {
+    const html = buildPrintableHtml();
+    const frame = printFrameRef.current;
+    if (!frame) return;
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+        onStatus?.(`Quotation ${quoteNo} ready to print / save as PDF.`);
+      } catch {
+        onStatus?.('Unable to open print dialog.', true);
+      }
+    };
+    frame.srcdoc = html;
+  }
+
+  function handleDownloadHtml() {
+    const html = buildPrintableHtml();
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${quoteNo || 'quotation'}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onStatus?.(`Downloaded ${quoteNo}.html`);
+  }
+
+  if (!project) return null;
+
+  return (
+    <WinDialog
+      open={open}
+      onClose={onClose}
+      title={`Generate Quotation — ${project.name}`}
+      maxWidth="max-w-[780px]"
+    >
+      <div className="p-[8px] space-y-[6px] max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-[6px]">
+          <div className="flex items-center gap-[4px]">
+            <button
+              type="button"
+              onClick={() => setTab('edit')}
+              className={`win-btn win-btn-sm ${tab === 'edit' ? 'win-btn-default font-bold' : ''}`}
+            >
+              Edit Details
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('preview')}
+              className={`win-btn win-btn-sm ${tab === 'preview' ? 'win-btn-default font-bold' : ''}`}
+            >
+              Print Preview
+            </button>
+          </div>
+          <div className="text-[11px] font-bold">
+            Total: <span className="tabular-nums text-[#0A246A]">{formatCurrency(grandTotal)}</span>
+          </div>
+        </div>
+
+        {tab === 'edit' ? (
+          <div className="space-y-[6px]">
+            <div className="win-sunken bg-white px-[8px] py-[6px] flex items-center justify-between gap-[10px]">
+              <div className="flex items-center gap-[10px] min-w-0">
+                <img
+                  src={davlabsLogo}
+                  alt={FIXED_COMPANY.name}
+                  className="h-[32px] w-auto object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0A246A] truncate">{FIXED_COMPANY.name}</div>
+                  <div className="text-[11px] text-[#404040] truncate">
+                    {FIXED_COMPANY.tagline} • {FIXED_COMPANY.contact}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[10px] text-[#808080] shrink-0">Fixed Header</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px]">
+              <div className="flex items-center gap-[4px]">
+                <label htmlFor="qt-no" className="w-[68px] shrink-0">Quote #:</label>
+                <input
+                  id="qt-no"
+                  type="text"
+                  value={quoteNo}
+                  onChange={(e) => setQuoteNo(e.target.value)}
+                  className="win-input flex-1 min-w-0"
+                />
+              </div>
+              <div className="flex items-center gap-[4px]">
+                <label htmlFor="qt-date" className="w-[68px] shrink-0">Date:</label>
+                <input
+                  id="qt-date"
+                  type="date"
+                  value={quoteDate}
+                  onChange={(e) => setQuoteDate(e.target.value)}
+                  className="win-input flex-1 min-w-0"
+                />
+              </div>
+              <div className="flex items-center gap-[4px]">
+                <label htmlFor="qt-valid" className="w-[68px] shrink-0">Valid Till:</label>
+                <input
+                  id="qt-valid"
+                  type="date"
+                  value={validUntil}
+                  onChange={(e) => setValidUntil(e.target.value)}
+                  className="win-input flex-1 min-w-0"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-[4px]">
+              <label htmlFor="qt-subj" className="w-[68px] shrink-0">Subject:</label>
+              <input
+                id="qt-subj"
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                className="win-input flex-1"
+              />
+            </div>
+
+            <div className="space-y-[4px]">
+              <div className="flex items-center justify-between">
+                <span className="font-bold">Line Items</span>
+                <button type="button" onClick={addItem} className="win-btn win-btn-sm">
+                  + Add Item
+                </button>
+              </div>
+              <div className="win-grid-wrap">
+                <table className="win-grid">
+                  <thead>
+                    <tr>
+                      <th>Description</th>
+                      <th className="w-[70px] text-right">Qty</th>
+                      <th className="w-[115px] text-right">Rate (₹)</th>
+                      <th className="w-[100px] text-right">Amount</th>
+                      <th className="w-[46px] text-center">Del</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((it) => (
+                      <tr key={it.id}>
+                        <td>
+                          <input
+                            type="text"
+                            value={it.description}
+                            onChange={(e) => updateItem(it.id, { description: e.target.value })}
+                            placeholder="Item or service description..."
+                            className="win-input w-full"
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min={1}
+                            value={it.qty}
+                            onChange={(e) => updateItem(it.id, { qty: Number(e.target.value || 0) })}
+                            className="win-input w-full text-right tabular-nums"
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min={0}
+                            value={it.rate}
+                            onChange={(e) => updateItem(it.id, { rate: Number(e.target.value || 0) })}
+                            className="win-input w-full text-right tabular-nums"
+                          />
+                        </td>
+                        <td className="text-right tabular-nums font-bold">
+                          {formatCurrency(Number(it.qty || 0) * Number(it.rate || 0))}
+                        </td>
+                        <td className="text-center">
+                          <button
+                            type="button"
+                            onClick={() => removeItem(it.id)}
+                            disabled={items.length <= 1}
+                            className="win-btn win-btn-sm"
+                            title="Remove item"
+                          >
+                            x
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px]">
+              <div className="flex items-center gap-[4px]">
+                <label htmlFor="qt-disc" className="w-[82px] shrink-0">Discount (₹):</label>
+                <input
+                  id="qt-disc"
+                  type="number"
+                  min={0}
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  className="win-input flex-1 min-w-0 text-right tabular-nums"
+                />
+              </div>
+              <div className="flex items-center gap-[4px]">
+                <label htmlFor="qt-tax" className="w-[82px] shrink-0">GST / Tax (%):</label>
+                <input
+                  id="qt-tax"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={taxPercent}
+                  onChange={(e) => setTaxPercent(e.target.value)}
+                  className="win-input flex-1 min-w-0 text-right tabular-nums"
+                />
+              </div>
+              <div className="win-sunken px-[8px] py-[4px] flex items-center justify-between font-bold">
+                <span>Grand Total:</span>
+                <span className="tabular-nums text-[#0A246A]">{formatCurrency(grandTotal)}</span>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-[6px]">
+              <label htmlFor="qt-terms" className="w-[68px] shrink-0 pt-[2px]">Terms:</label>
+              <textarea
+                id="qt-terms"
+                rows={3}
+                value={terms}
+                onChange={(e) => setTerms(e.target.value)}
+                className="win-textarea flex-1"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="win-sunken p-[2px] bg-white">
+            <iframe
+              title="Quotation Preview"
+              srcDoc={buildPrintableHtml()}
+              className="w-full h-[460px] bg-white border-0"
+            />
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-[6px] pt-[6px] border-t border-[#808080]">
+          <button type="button" onClick={handleDownloadHtml} className="win-btn">
+            Download HTML
+          </button>
+          <button type="button" onClick={handlePrint} className="win-btn win-btn-default">
+            Print / Save PDF
+          </button>
+          <button type="button" onClick={onClose} className="win-btn">
+            Close
+          </button>
+        </div>
+      </div>
+
+      <iframe
+        ref={printFrameRef}
+        title="Print Quotation"
+        className="hidden"
+        style={{ display: 'none' }}
+      />
+    </WinDialog>
+  );
+}
