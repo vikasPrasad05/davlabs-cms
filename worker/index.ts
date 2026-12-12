@@ -819,6 +819,355 @@ app.delete('/api/reminders/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+// Export all company data for Excel / PDF reports
+app.get('/api/export', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const db = c.env.DB;
+  const [clients, projects, amcs, domains, payments, expenses, services, reminders] = await Promise.all([
+    listClientsWithStats(db, companyId),
+    db
+      .prepare(
+        `SELECT p.id, p.client_id, c.company AS client_company, c.name AS client_name,
+                p.name, p.description, p.status, p.progress, p.cost, p.start_date, p.deadline
+         FROM projects p JOIN clients c ON c.id = p.client_id
+         WHERE p.company_id = ? ORDER BY p.id DESC`
+      )
+      .bind(companyId)
+      .all(),
+    db
+      .prepare(
+        `SELECT a.id, a.client_id, c.company AS client_company, c.name AS client_name,
+                a.plan_name, a.billing_cycle, a.status, a.start_date, a.expiry_date,
+                a.annual_fee, a.covered_services, a.notes
+         FROM amc_contracts a JOIN clients c ON c.id = a.client_id
+         WHERE a.company_id = ? ORDER BY a.id DESC`
+      )
+      .bind(companyId)
+      .all(),
+    db
+      .prepare(
+        `SELECT d.id, d.client_id, c.company AS client_company, c.name AS client_name,
+                d.type, d.domain_name, d.provider, d.plan_details, d.start_date,
+                d.expiry_date, d.duration_years, d.renewal_cost, d.auto_renew, d.notes
+         FROM domains_hosting d JOIN clients c ON c.id = d.client_id
+         WHERE d.company_id = ? ORDER BY d.id DESC`
+      )
+      .bind(companyId)
+      .all(),
+    listAllPayments(db, companyId),
+    listAllExpenses(db, companyId),
+    db
+      .prepare(
+        `SELECT s.id, s.client_id, c.company AS client_company, c.name AS client_name,
+                s.service_name, s.category, s.service_date, s.status, s.notes
+         FROM service_history s JOIN clients c ON c.id = s.client_id
+         WHERE s.company_id = ? ORDER BY s.id DESC`
+      )
+      .bind(companyId)
+      .all(),
+    listReminders(db, companyId, true),
+  ]);
+
+  return c.json({
+    exported_at: new Date().toISOString(),
+    company_name: c.get('authUser').company_name,
+    clients,
+    projects: projects.results,
+    amcs: amcs.results,
+    domains: domains.results,
+    payments,
+    expenses,
+    services: services.results,
+    reminders,
+  });
+});
+
+// Import structured rows (from Excel / CSV / PDF) into company database
+app.post('/api/import', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const db = c.env.DB;
+  const body = (await c.req.json()) as {
+    type?: string;
+    rows?: Record<string, unknown>[];
+  };
+
+  const type = String(body?.type || '').toLowerCase();
+  const rows = Array.isArray(body?.rows) ? body.rows : [];
+  if (rows.length === 0) {
+    return c.json({ error: 'No rows provided to import.' }, 400);
+  }
+  if (rows.length > 2000) {
+    return c.json({ error: 'Maximum 2000 rows can be imported at once.' }, 400);
+  }
+
+  const pick = (r: Record<string, unknown>, ...keys: string[]): string => {
+    for (const k of keys) {
+      for (const [rk, rv] of Object.entries(r)) {
+        if (rk.trim().toLowerCase().replace(/[^a-z0-9]/g, '') === k.toLowerCase().replace(/[^a-z0-9]/g, '')) {
+          if (rv !== undefined && rv !== null && String(rv).trim() !== '') {
+            return String(rv).trim();
+          }
+        }
+      }
+    }
+    return '';
+  };
+
+  const pickNum = (r: Record<string, unknown>, ...keys: string[]): number => {
+    const raw = pick(r, ...keys).replace(/[^0-9.-]/g, '');
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  // Preload clients map for fast lookup
+  const existingClients = await db
+    .prepare('SELECT id, company, name FROM clients WHERE company_id = ?')
+    .bind(companyId)
+    .all<{ id: number; company: string; name: string }>();
+
+  const byId = new Set(existingClients.results.map((x) => x.id));
+  const byKey = new Map<string, number>();
+  for (const cl of existingClients.results) {
+    if (cl.company) byKey.set(cl.company.trim().toLowerCase(), cl.id);
+    if (cl.name) byKey.set(cl.name.trim().toLowerCase(), cl.id);
+  }
+
+  const resolveClientId = (r: Record<string, unknown>): number | null => {
+    const idRaw = pickNum(r, 'client_id', 'clientid');
+    if (idRaw > 0 && byId.has(idRaw)) return idRaw;
+    const comp = pick(r, 'client_company', 'clientcompany', 'company', 'client').toLowerCase();
+    if (comp && byKey.has(comp)) return byKey.get(comp)!;
+    const cname = pick(r, 'client_name', 'clientname', 'name').toLowerCase();
+    if (cname && byKey.has(cname)) return byKey.get(cname)!;
+    return null;
+  };
+
+  let inserted = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] || {};
+    const rowNum = i + 2;
+    try {
+      if (type === 'clients') {
+        const company = pick(r, 'company', 'company_name', 'client_company', 'client');
+        const name = pick(r, 'name', 'contact_name', 'contact', 'client_name') || company;
+        if (!company && !name) {
+          skipped++;
+          errors.push(`Row ${rowNum}: Missing Company / Name`);
+          continue;
+        }
+        const finalCompany = company || name;
+        const email = pick(r, 'email', 'mail');
+        const phone = pick(r, 'phone', 'mobile', 'contact_no', 'number');
+        const whatsapp = pick(r, 'whatsapp', 'wa') || phone;
+        const address = pick(r, 'address', 'city', 'location');
+        const statusRaw = pick(r, 'status');
+        const status = ['Active', 'Onboarding', 'On Hold', 'Completed', 'Inactive'].includes(statusRaw)
+          ? statusRaw
+          : 'Active';
+        const services = pick(r, 'services_summary', 'services', 'service');
+        const notes = pick(r, 'notes', 'remarks', 'note');
+
+        const res = await db
+          .prepare(
+            `INSERT INTO clients (company_id, name, company, email, phone, whatsapp, address, status, services_summary, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, name, finalCompany, email, phone, whatsapp, address, status, services, notes)
+          .run();
+        const newId = Number(res.meta.last_row_id);
+        byId.add(newId);
+        byKey.set(finalCompany.toLowerCase(), newId);
+        byKey.set(name.toLowerCase(), newId);
+        inserted++;
+      } else if (type === 'projects') {
+        const clientId = resolveClientId(r);
+        const name = pick(r, 'name', 'project_name', 'project', 'title');
+        if (!clientId || !name) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!clientId ? 'Client not found' : 'Missing Project Name'}`);
+          continue;
+        }
+        const desc = pick(r, 'description', 'details', 'desc');
+        const statusRaw = pick(r, 'status');
+        const status = ['Planned', 'In Progress', 'On Hold', 'Completed'].includes(statusRaw)
+          ? statusRaw
+          : 'In Progress';
+        const progress = Math.min(100, Math.max(0, Math.round(pickNum(r, 'progress'))));
+        const cost = Math.max(0, pickNum(r, 'cost', 'amount', 'price', 'fee', 'budget'));
+        const startDate = pick(r, 'start_date', 'startdate');
+        const deadline = pick(r, 'deadline', 'due_date', 'end_date');
+
+        await db
+          .prepare(
+            `INSERT INTO projects (company_id, client_id, name, description, status, progress, cost, start_date, deadline)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, name, desc, status, progress, cost, startDate, deadline)
+          .run();
+        inserted++;
+      } else if (type === 'amcs') {
+        const clientId = resolveClientId(r);
+        const plan = pick(r, 'plan_name', 'plan', 'amc_plan', 'name');
+        if (!clientId || !plan) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!clientId ? 'Client not found' : 'Missing Plan Name'}`);
+          continue;
+        }
+        const cycleRaw = pick(r, 'billing_cycle', 'cycle');
+        const cycle = ['Monthly', 'Quarterly', 'Yearly'].includes(cycleRaw) ? cycleRaw : 'Yearly';
+        const statusRaw = pick(r, 'status');
+        const status = ['Active', 'Expiring Soon', 'Expired', 'Renewed', 'Cancelled'].includes(statusRaw)
+          ? statusRaw
+          : 'Active';
+        const startDate = pick(r, 'start_date', 'startdate');
+        const expiryDate = pick(r, 'expiry_date', 'expiry', 'due_date', 'next_cycle');
+        const fee = Math.max(0, pickNum(r, 'annual_fee', 'fee', 'amount', 'price'));
+        const covered = pick(r, 'covered_services', 'services', 'covered');
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO amc_contracts (company_id, client_id, plan_name, billing_cycle, status, start_date, expiry_date, annual_fee, covered_services, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, plan, cycle, status, startDate, expiryDate, fee, covered, notes)
+          .run();
+        inserted++;
+      } else if (type === 'domains') {
+        const clientId = resolveClientId(r);
+        const domainName = pick(r, 'domain_name', 'domain', 'name', 'asset');
+        const expiryDate = pick(r, 'expiry_date', 'expiry', 'renewal_date') || todayIso();
+        if (!clientId || !domainName) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!clientId ? 'Client not found' : 'Missing Domain Name'}`);
+          continue;
+        }
+        const dtypeRaw = pick(r, 'type', 'asset_type');
+        const dtype = ['Domain', 'Hosting', 'SSL', 'Email'].includes(dtypeRaw) ? dtypeRaw : 'Domain';
+        const provider = pick(r, 'provider', 'registrar');
+        const planDetails = pick(r, 'plan_details', 'plan', 'details');
+        const startDate = pick(r, 'start_date', 'startdate');
+        const durationYears = Math.max(1, Math.round(pickNum(r, 'duration_years', 'years', 'duration')) || 1);
+        const renewalCost = Math.max(0, pickNum(r, 'renewal_cost', 'cost', 'amount', 'price'));
+        const autoRenewRaw = pick(r, 'auto_renew', 'autorenew').toLowerCase();
+        const autoRenew = autoRenewRaw === '1' || autoRenewRaw === 'true' || autoRenewRaw === 'yes' ? 1 : 0;
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, start_date, expiry_date, duration_years, renewal_cost, auto_renew, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, dtype, domainName, provider, planDetails, startDate, expiryDate, durationYears, renewalCost, autoRenew, notes)
+          .run();
+        inserted++;
+      } else if (type === 'payments') {
+        const clientId = resolveClientId(r);
+        const amount = pickNum(r, 'amount', 'paid', 'fee', 'total');
+        if (!clientId || amount <= 0) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!clientId ? 'Client not found' : 'Invalid Amount'}`);
+          continue;
+        }
+        const statusRaw = pick(r, 'status');
+        const status = statusRaw === 'Pending' ? 'Pending' : 'Received';
+        const paymentDate = pick(r, 'payment_date', 'date') || (status === 'Received' ? todayIso() : '');
+        const dueDate = pick(r, 'due_date', 'duedate');
+        const methodRaw = pick(r, 'method', 'payment_method', 'mode');
+        const method = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Cheque', 'Other'].includes(methodRaw)
+          ? methodRaw
+          : 'Bank Transfer';
+        const reference = pick(r, 'reference', 'ref', 'utr', 'txn');
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO payments (company_id, client_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, amount, paymentDate, dueDate, status, method, reference, notes)
+          .run();
+        inserted++;
+      } else if (type === 'expenses') {
+        const title = pick(r, 'title', 'expense', 'description', 'name');
+        const amount = pickNum(r, 'amount', 'cost', 'price');
+        if (!title || amount <= 0) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!title ? 'Missing Title' : 'Invalid Amount'}`);
+          continue;
+        }
+        const clientId = resolveClientId(r);
+        const category = pick(r, 'category', 'type') || 'Other';
+        const expenseDate = pick(r, 'expense_date', 'date') || todayIso();
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO expenses (company_id, client_id, category, title, amount, expense_date, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, category, title, amount, expenseDate, notes)
+          .run();
+        inserted++;
+      } else if (type === 'services') {
+        const clientId = resolveClientId(r);
+        const serviceName = pick(r, 'service_name', 'service', 'name');
+        if (!clientId || !serviceName) {
+          skipped++;
+          errors.push(`Row ${rowNum}: ${!clientId ? 'Client not found' : 'Missing Service Name'}`);
+          continue;
+        }
+        const category = pick(r, 'category') || 'Development';
+        const serviceDate = pick(r, 'service_date', 'date') || todayIso();
+        const status = pick(r, 'status') || 'Completed';
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO service_history (company_id, client_id, service_name, category, service_date, status, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, serviceName, category, serviceDate, status, notes)
+          .run();
+        inserted++;
+      } else if (type === 'reminders') {
+        const title = pick(r, 'title', 'reminder', 'task', 'name');
+        if (!title) {
+          skipped++;
+          errors.push(`Row ${rowNum}: Missing Title`);
+          continue;
+        }
+        const clientId = resolveClientId(r);
+        const dueDate = pick(r, 'due_date', 'date') || todayIso();
+        const priorityRaw = pick(r, 'priority');
+        const priority = ['Low', 'Normal', 'High'].includes(priorityRaw) ? priorityRaw : 'Normal';
+        const doneRaw = pick(r, 'is_done', 'done', 'status').toLowerCase();
+        const isDone = doneRaw === '1' || doneRaw === 'true' || doneRaw === 'yes' || doneRaw === 'done' ? 1 : 0;
+        const notes = pick(r, 'notes', 'remarks');
+
+        await db
+          .prepare(
+            `INSERT INTO reminders (company_id, client_id, title, due_date, priority, is_done, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(companyId, clientId, title, dueDate, priority, isDone, notes)
+          .run();
+        inserted++;
+      } else {
+        return c.json({ error: `Unsupported import type: ${type}` }, 400);
+      }
+    } catch (err) {
+      skipped++;
+      errors.push(`Row ${rowNum}: ${err instanceof Error ? err.message : 'Insert failed'}`);
+    }
+  }
+
+  return c.json({ inserted, skipped, errors: errors.slice(0, 20) });
+});
+
 // SPA fallback to Cloudflare Static Assets
 app.all('*', async (c) => {
   return c.env.ASSETS.fetch(c.req.raw);

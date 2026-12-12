@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import davlabsLogo from '../assets/davlabs-logo.jpg?inline';
 import { WinDialog } from './WinDialog';
 import { addDaysIso, formatCurrency, formatDate, todayIso } from '../lib/format';
-import type { ClientWithStats, Project } from '../lib/types';
+import type { AmcContract, ClientWithStats, Project } from '../lib/types';
 
 interface QuoteItem {
   id: string;
@@ -23,9 +23,17 @@ interface QuoteDialogProps {
   open: boolean;
   onClose: () => void;
   client: ClientWithStats;
-  project: Project | null;
+  project?: Project | null;
+  amc?: AmcContract | null;
+  mode?: 'quote' | 'amc-bill';
   onStatus?: (msg: string, isErr?: boolean) => void;
 }
+
+const DEFAULT_QUOTE_TERMS =
+  '1. 50% advance payment required to initiate the project.\n2. Remaining 50% payable upon completion & before final handover.\n3. This quotation is valid for 15 days from the date of issue.\n4. Any additional features outside the agreed scope will be billed separately.';
+
+const DEFAULT_AMC_BILL_TERMS =
+  '1. Payment is due within 7 days of the bill date.\n2. Please mention the Bill # when making payment via UPI / Bank Transfer.\n3. AMC services continue as per the agreed billing cycle upon payment confirmation.\n4. Any out-of-scope work will be billed separately.';
 
 const STORAGE_KEY = 'davlabs_quote_company_profile_v1';
 
@@ -72,7 +80,16 @@ function escapeHtml(str: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteDialogProps) {
+export function QuoteDialog({
+  open,
+  onClose,
+  client,
+  project = null,
+  amc = null,
+  mode = 'quote',
+  onStatus,
+}: QuoteDialogProps) {
+  const isBill = mode === 'amc-bill';
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
   const [company, setCompany] = useState<CompanyProfile>(() => loadSavedCompanyProfile());
   const [showCompanyEditor, setShowCompanyEditor] = useState(false);
@@ -85,35 +102,56 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
   const [items, setItems] = useState<QuoteItem[]>([]);
   const [discount, setDiscount] = useState('0');
   const [taxPercent, setTaxPercent] = useState('0');
-  const [terms, setTerms] = useState(
-    '1. 50% advance payment required to initiate the project.\n2. Remaining 50% payable upon completion & before final handover.\n3. This quotation is valid for 15 days from the date of issue.\n4. Any additional features outside the agreed scope will be billed separately.'
-  );
+  const [terms, setTerms] = useState(DEFAULT_QUOTE_TERMS);
 
   const printFrameRef = useRef<HTMLIFrameElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open || !project) return;
+    if (!open) return;
+    if (isBill && !amc) return;
+    if (!isBill && !project) return;
     const today = todayIso();
     const compactDate = today.replaceAll('-', '');
     setTab('edit');
     setCompany(loadSavedCompanyProfile());
     setShowCompanyEditor(false);
-    setQuoteNo(`QT-${compactDate}-${project.id}`);
     setQuoteDate(today);
-    setValidUntil(addDaysIso(15));
-    setSubject(`Quotation for ${project.name}`);
-    setItems([
-      {
-        id: `item-${project.id}-1`,
-        description: project.description ? `${project.name} — ${project.description}` : project.name,
-        qty: 1,
-        rate: Number(project.cost || 0),
-      },
-    ]);
     setDiscount('0');
     setTaxPercent('0');
-  }, [open, project]);
+
+    if (isBill && amc) {
+      const cycle = amc.billing_cycle || 'Yearly';
+      const covered = amc.covered_services?.replaceAll('\n', ', ').trim();
+      setQuoteNo(`AMC-BILL-${compactDate}-${amc.id}`);
+      setValidUntil(addDaysIso(7));
+      setSubject(`AMC Bill for ${amc.plan_name} (${cycle})`);
+      setItems([
+        {
+          id: `amc-${amc.id}-1`,
+          description: covered
+            ? `${amc.plan_name} (${cycle} AMC) — ${covered}`
+            : `${amc.plan_name} (${cycle} AMC)`,
+          qty: 1,
+          rate: Number(amc.annual_fee || 0),
+        },
+      ]);
+      setTerms(DEFAULT_AMC_BILL_TERMS);
+    } else if (project) {
+      setQuoteNo(`QT-${compactDate}-${project.id}`);
+      setValidUntil(addDaysIso(15));
+      setSubject(`Quotation for ${project.name}`);
+      setItems([
+        {
+          id: `item-${project.id}-1`,
+          description: project.description ? `${project.name} — ${project.description}` : project.name,
+          qty: 1,
+          rate: Number(project.cost || 0),
+        },
+      ]);
+      setTerms(DEFAULT_QUOTE_TERMS);
+    }
+  }, [open, isBill, project, amc]);
 
   const subtotal = useMemo(
     () => items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0), 0),
@@ -400,27 +438,38 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
       ${company.contact.trim() ? `<p>${escapeHtml(company.contact.trim())}</p>` : ''}
     </div>
     <div class="quote-badge">
-      <h2>QUOTATION</h2>
+      <h2>${isBill ? 'AMC BILL' : 'QUOTATION'}</h2>
       <div class="quote-meta">
-        <div><strong>Quote #:</strong> ${escapeHtml(quoteNo)}</div>
+        <div><strong>${isBill ? 'Bill #:' : 'Quote #:'}</strong> ${escapeHtml(quoteNo)}</div>
         <div><strong>Date:</strong> ${escapeHtml(formatDate(quoteDate))}</div>
-        <div><strong>Valid Until:</strong> ${escapeHtml(formatDate(validUntil))}</div>
+        <div><strong>${isBill ? 'Due Date:' : 'Valid Until:'}</strong> ${escapeHtml(formatDate(validUntil))}</div>
       </div>
     </div>
   </div>
 
   <div class="two-col">
     <div class="info-block">
-      <div class="info-title">Prepared For</div>
+      <div class="info-title">${isBill ? 'Bill To' : 'Prepared For'}</div>
       <div>${clientContactLines}</div>
     </div>
-    <div class="info-block">
+    ${
+      isBill && amc
+        ? `<div class="info-block">
+      <div class="info-title">AMC Details</div>
+      <div><strong>Plan:</strong> ${escapeHtml(amc.plan_name || '—')}</div>
+      <div><strong>Billing Cycle:</strong> ${escapeHtml(amc.billing_cycle || 'Yearly')}</div>
+      ${amc.start_date ? `<div><strong>Start Date:</strong> ${escapeHtml(formatDate(amc.start_date))}</div>` : ''}
+      ${amc.expiry_date ? `<div><strong>Expiry / Next Cycle:</strong> ${escapeHtml(formatDate(amc.expiry_date))}</div>` : ''}
+      <div><strong>Status:</strong> ${escapeHtml(amc.status || '—')}</div>
+    </div>`
+        : `<div class="info-block">
       <div class="info-title">Project Details</div>
       <div><strong>Project:</strong> ${escapeHtml(project?.name || '—')}</div>
       ${project?.start_date ? `<div><strong>Start Date:</strong> ${escapeHtml(formatDate(project.start_date))}</div>` : ''}
       ${project?.deadline ? `<div><strong>Target Deadline:</strong> ${escapeHtml(formatDate(project.deadline))}</div>` : ''}
       <div><strong>Status:</strong> ${escapeHtml(project?.status || '—')}</div>
-    </div>
+    </div>`
+    }
   </div>
 
   <div class="subject">Subject: ${escapeHtml(subject)}</div>
@@ -485,7 +534,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
       try {
         frame.contentWindow?.focus();
         frame.contentWindow?.print();
-        onStatus?.(`Quotation ${quoteNo} ready to print / save as PDF.`);
+        onStatus?.(`${isBill ? 'AMC Bill' : 'Quotation'} ${quoteNo} ready to print / save as PDF.`);
       } catch {
         onStatus?.('Unable to open print dialog.', true);
       }
@@ -499,7 +548,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${quoteNo || 'quotation'}.html`;
+    a.download = `${quoteNo || (isBill ? 'amc-bill' : 'quotation')}.html`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -507,13 +556,17 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
     onStatus?.(`Downloaded ${quoteNo}.html`);
   }
 
-  if (!project) return null;
+  if (isBill ? !amc : !project) return null;
+
+  const dialogTitle = isBill
+    ? `Generate AMC Bill — ${amc?.plan_name ?? ''}`
+    : `Generate Quotation — ${project?.name ?? ''}`;
 
   return (
     <WinDialog
       open={open}
       onClose={onClose}
-      title={`Generate Quotation — ${project.name}`}
+      title={dialogTitle}
       maxWidth="max-w-[780px]"
     >
       <div className="p-[8px] space-y-[6px] max-h-[85vh] overflow-y-auto">
@@ -647,7 +700,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px]">
               <div className="flex items-center gap-[4px]">
-                <label htmlFor="qt-no" className="w-[68px] shrink-0">Quote #:</label>
+                <label htmlFor="qt-no" className="w-[68px] shrink-0">{isBill ? 'Bill #:' : 'Quote #:'}</label>
                 <input
                   id="qt-no"
                   type="text"
@@ -657,7 +710,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
                 />
               </div>
               <div className="flex items-center gap-[4px]">
-                <label htmlFor="qt-date" className="w-[68px] shrink-0">Date:</label>
+                <label htmlFor="qt-date" className="w-[68px] shrink-0">{isBill ? 'Bill Date:' : 'Date:'}</label>
                 <input
                   id="qt-date"
                   type="date"
@@ -667,7 +720,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
                 />
               </div>
               <div className="flex items-center gap-[4px]">
-                <label htmlFor="qt-valid" className="w-[68px] shrink-0">Valid Till:</label>
+                <label htmlFor="qt-valid" className="w-[68px] shrink-0">{isBill ? 'Due Date:' : 'Valid Till:'}</label>
                 <input
                   id="qt-valid"
                   type="date"
@@ -802,7 +855,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
         ) : (
           <div className="win-sunken p-[2px] bg-white">
             <iframe
-              title="Quotation Preview"
+              title={isBill ? 'AMC Bill Preview' : 'Quotation Preview'}
               srcDoc={buildPrintableHtml()}
               className="w-full h-[460px] bg-white border-0"
             />
@@ -824,7 +877,7 @@ export function QuoteDialog({ open, onClose, client, project, onStatus }: QuoteD
 
       <iframe
         ref={printFrameRef}
-        title="Print Quotation"
+        title={isBill ? 'Print AMC Bill' : 'Print Quotation'}
         className="hidden"
         style={{ display: 'none' }}
       />

@@ -21,7 +21,7 @@ interface AlertsSummary {
 
 interface Win2kShellProps {
   title: string;
-  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses';
+  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' | 'import-export';
   statusText: string;
   statusError?: boolean;
   alerts?: AlertsSummary;
@@ -176,11 +176,6 @@ export function Win2kShell({
             </span>
             <span className="truncate">{user.company_name} — Client Management Suite</span>
           </div>
-          <div className="flex items-center gap-[2px] shrink-0">
-            <button type="button" className="win-title-btn" aria-label="Minimize window">_</button>
-            <button type="button" className="win-title-btn" aria-label="Maximize window">□</button>
-            <button type="button" className="win-title-btn ml-[2px]" aria-label="Close window">x</button>
-          </div>
         </div>
 
         {/* 2. Toolbar */}
@@ -190,6 +185,7 @@ export function Win2kShell({
           <Link to="/renewals" className="win-toolbar-btn">Renewals</Link>
           <Link to="/payments" className="win-toolbar-btn">Payments</Link>
           <Link to="/expenses" className="win-toolbar-btn">Expenses</Link>
+          <Link to="/import-export" className="win-toolbar-btn">Import/Export</Link>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
           <button
             type="button"
@@ -390,6 +386,15 @@ export function Win2kShell({
                     <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
                     <span>Expenses</span>
                   </Link>
+                  <Link
+                    to="/import-export"
+                    className={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                      activeNav === 'import-export' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                    }`}
+                  >
+                    <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                    <span>Import / Export</span>
+                  </Link>
                 </div>
               </div>
             )}
@@ -402,11 +407,6 @@ export function Win2kShell({
                 <div className="flex items-center gap-[4px] min-w-0">
                   <span className="w-[10px] h-[10px] bg-[#FFFFFF] border border-[#404040] shrink-0"></span>
                   <span className="truncate">{title}</span>
-                </div>
-                <div className="flex items-center gap-[2px] shrink-0">
-                  <span className="win-title-btn">_</span>
-                  <span className="win-title-btn">□</span>
-                  <span className="win-title-btn ml-[2px]">x</span>
                 </div>
               </div>
 

@@ -69,6 +69,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
 
   const [amcOpen, setAmcOpen] = useState(false);
   const [amcForm, setAmcForm] = useState({ id: '', plan_name: '', billing_cycle: 'Yearly' as AmcBillingCycle, status: 'Active', start_date: '', expiry_date: '', annual_fee: '0', covered_services: '', notes: '' });
+  const [billAmc, setBillAmc] = useState<AmcContract | null>(null);
 
   const [domOpen, setDomOpen] = useState(false);
   const [domForm, setDomForm] = useState({ id: '', type: 'Domain', domain_name: '', provider: '', plan_details: '', start_date: '', duration_years: '1', expiry_date: '', renewal_cost: '0', auto_renew: false });
@@ -668,6 +669,13 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
                             <div className="inline-flex items-center justify-end gap-[6px]">
                               <button
                                 type="button"
+                                onClick={() => setBillAmc(a)}
+                                className="win-btn win-btn-sm"
+                              >
+                                Gen-bill
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setAmcForm({
                                     id: String(a.id),
@@ -1241,6 +1249,14 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         onClose={() => setQuoteProject(null)}
         client={client}
         project={quoteProject}
+        onStatus={onStatus}
+      />
+      <QuoteDialog
+        open={billAmc !== null}
+        onClose={() => setBillAmc(null)}
+        client={client}
+        amc={billAmc}
+        mode="amc-bill"
         onStatus={onStatus}
       />
     </>
