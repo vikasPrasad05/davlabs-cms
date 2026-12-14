@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import QRCode from 'qrcode';
 import davlabsLogo from '../assets/davlabs-logo.jpg?inline';
 import { WinDialog } from './WinDialog';
+import { apiRequest } from '../lib/api';
 import { addDaysIso, formatCurrency, formatDate, todayIso } from '../lib/format';
 import type { AmcContract, ClientWithStats, Project } from '../lib/types';
 
@@ -17,6 +19,10 @@ interface CompanyProfile {
   address: string;
   tagline: string;
   contact: string;
+  gstin: string;
+  hsnSac: string;
+  bankDetails: string;
+  upiId: string;
 }
 
 interface QuoteDialogProps {
@@ -27,6 +33,7 @@ interface QuoteDialogProps {
   amc?: AmcContract | null;
   mode?: 'quote' | 'amc-bill';
   onStatus?: (msg: string, isErr?: boolean) => void;
+  onSaved?: () => void;
 }
 
 const DEFAULT_QUOTE_TERMS =
@@ -44,6 +51,10 @@ const DEFAULT_COMPANY_PROFILE: CompanyProfile = {
     'H.O 111, Sadiani Plaza, Near Telephone Exchange, Opp Vimal Arced, Char Rasta, GIDC, Vapi - 396 195, Gujarat, India.',
   tagline: 'Software Development • Web Solutions • Digital Services',
   contact: '+91 7383149649',
+  gstin: '',
+  hsnSac: '998314',
+  bankDetails: '',
+  upiId: '',
 };
 
 function loadSavedCompanyProfile(): CompanyProfile {
@@ -57,6 +68,10 @@ function loadSavedCompanyProfile(): CompanyProfile {
       address: parsed.address ?? DEFAULT_COMPANY_PROFILE.address,
       tagline: parsed.tagline ?? DEFAULT_COMPANY_PROFILE.tagline,
       contact: parsed.contact ?? DEFAULT_COMPANY_PROFILE.contact,
+      gstin: parsed.gstin ?? DEFAULT_COMPANY_PROFILE.gstin,
+      hsnSac: parsed.hsnSac ?? DEFAULT_COMPANY_PROFILE.hsnSac,
+      bankDetails: parsed.bankDetails ?? DEFAULT_COMPANY_PROFILE.bankDetails,
+      upiId: parsed.upiId ?? DEFAULT_COMPANY_PROFILE.upiId,
     };
   } catch {
     return DEFAULT_COMPANY_PROFILE;
@@ -88,6 +103,7 @@ export function QuoteDialog({
   amc = null,
   mode = 'quote',
   onStatus,
+  onSaved,
 }: QuoteDialogProps) {
   const isBill = mode === 'amc-bill';
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
@@ -103,6 +119,8 @@ export function QuoteDialog({
   const [discount, setDiscount] = useState('0');
   const [taxPercent, setTaxPercent] = useState('0');
   const [terms, setTerms] = useState(DEFAULT_QUOTE_TERMS);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState('');
+  const [savingHistory, setSavingHistory] = useState(false);
 
   const printFrameRef = useRef<HTMLIFrameElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -162,6 +180,28 @@ export function QuoteDialog({
   const taxPct = Math.max(0, Number(taxPercent || 0));
   const taxAmt = Math.round((taxableAmt * taxPct) / 100);
   const grandTotal = taxableAmt + taxAmt;
+
+  useEffect(() => {
+    const upi = company.upiId.trim();
+    if (!open || !upi || grandTotal <= 0) {
+      setUpiQrDataUrl('');
+      return;
+    }
+    const payeeName = encodeURIComponent(company.logoSubtitle.trim() || 'DAVLABS SOLUTIONS');
+    const note = encodeURIComponent(quoteNo || 'Payment');
+    const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${payeeName}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${note}`;
+    let active = true;
+    QRCode.toDataURL(uri, { width: 130, margin: 1 })
+      .then((url) => {
+        if (active) setUpiQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setUpiQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, company.upiId, company.logoSubtitle, grandTotal, quoteNo]);
 
   function updateCompany(patch: Partial<CompanyProfile>) {
     setCompany((prev) => {
@@ -436,6 +476,7 @@ export function QuoteDialog({
       ${company.address.trim() ? `<p class="brand-address">${escapeHtml(company.address.trim())}</p>` : ''}
       ${company.tagline.trim() ? `<p>${escapeHtml(company.tagline.trim())}</p>` : ''}
       ${company.contact.trim() ? `<p>${escapeHtml(company.contact.trim())}</p>` : ''}
+      ${company.gstin.trim() ? `<p><strong>GSTIN:</strong> ${escapeHtml(company.gstin.trim())}${company.hsnSac.trim() ? ` &nbsp;|&nbsp; <strong>HSN/SAC:</strong> ${escapeHtml(company.hsnSac.trim())}` : ''}</p>` : company.hsnSac.trim() ? `<p><strong>HSN/SAC:</strong> ${escapeHtml(company.hsnSac.trim())}</p>` : ''}
     </div>
     <div class="quote-badge">
       <h2>${isBill ? 'AMC BILL' : 'QUOTATION'}</h2>
@@ -513,6 +554,26 @@ export function QuoteDialog({
   </div>
 
   ${
+    company.bankDetails.trim() || upiQrDataUrl || company.upiId.trim()
+      ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:10px 12px;background:#F8FAFC;border:1px solid #E5E7EB;margin-bottom:14px;">
+          <div style="font-size:11.5px;color:#374151;flex:1;">
+            <div style="font-weight:700;color:#0A246A;text-transform:uppercase;font-size:11px;margin-bottom:4px;">Payment Details</div>
+            ${company.bankDetails.trim() ? `<div style="white-space:pre-line;">${escapeHtml(company.bankDetails.trim())}</div>` : ''}
+            ${company.upiId.trim() ? `<div style="margin-top:4px;"><strong>UPI ID:</strong> ${escapeHtml(company.upiId.trim())}</div>` : ''}
+          </div>
+          ${
+            upiQrDataUrl
+              ? `<div style="text-align:center;shrink:0;">
+                  <img src="${upiQrDataUrl}" alt="UPI QR" style="width:96px;height:96px;border:1px solid #D1D5DB;background:#fff;padding:3px;" />
+                  <div style="font-size:10px;color:#374151;font-weight:600;margin-top:2px;">Scan &amp; Pay (${escapeHtml(formatCurrency(grandTotal))})</div>
+                </div>`
+              : ''
+          }
+        </div>`
+      : ''
+  }
+
+  ${
     terms.trim()
       ? `<div class="terms"><h4>Terms &amp; Conditions</h4><div>${termsHtml}</div></div>`
       : ''
@@ -554,6 +615,74 @@ export function QuoteDialog({
     a.remove();
     URL.revokeObjectURL(url);
     onStatus?.(`Downloaded ${quoteNo}.html`);
+  }
+
+  async function handleSaveToHistory() {
+    setSavingHistory(true);
+    try {
+      await apiRequest('/api/quotes', 'POST', {
+        client_id: client.id,
+        project_id: project?.id ?? null,
+        amc_id: amc?.id ?? null,
+        doc_type: isBill ? 'amc-bill' : 'quote',
+        doc_no: quoteNo,
+        doc_date: quoteDate,
+        due_date: validUntil,
+        subject,
+        items_json: JSON.stringify(items),
+        discount: discountAmt,
+        tax_percent: taxPct,
+        grand_total: grandTotal,
+        status: 'Draft',
+        terms,
+      });
+      onStatus?.(`Saved ${isBill ? 'AMC Bill' : 'Quotation'} ${quoteNo} to client history.`);
+      onSaved?.();
+    } catch (err) {
+      onStatus?.(err instanceof Error ? err.message : 'Failed to save to history', true);
+    } finally {
+      setSavingHistory(false);
+    }
+  }
+
+  function buildShareMessage(): string {
+    const label = isBill ? 'AMC Bill' : 'Quotation';
+    const lines = [
+      `Hello ${client.name || client.company},`,
+      `Please find your ${label} details from ${company.logoSubtitle.trim() || 'DAVLABS SOLUTIONS'}:`,
+      `• ${label} #: ${quoteNo}`,
+      `• Subject: ${subject}`,
+      `• Total Amount: ${formatCurrency(grandTotal)}`,
+      `• ${isBill ? 'Due Date' : 'Valid Until'}: ${formatDate(validUntil)}`,
+    ];
+    if (company.upiId.trim()) {
+      lines.push(`• UPI ID: ${company.upiId.trim()}`);
+    }
+    if (company.bankDetails.trim()) {
+      lines.push(`• Bank Details: ${company.bankDetails.trim().replaceAll('\n', ', ')}`);
+    }
+    lines.push('Thank you!');
+    return lines.join('\n');
+  }
+
+  function handleSendWhatsApp() {
+    const rawPhone = (client.whatsapp || client.phone || '').replace(/[^0-9]/g, '');
+    if (!rawPhone) {
+      onStatus?.('Client WhatsApp / Phone number is missing.', true);
+      return;
+    }
+    const phone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+    const url = `https://wa.me/${phone}?text=${encodeURIComponent(buildShareMessage())}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function handleSendEmail() {
+    if (!client.email?.trim()) {
+      onStatus?.('Client email address is missing.', true);
+      return;
+    }
+    const mailto = `mailto:${encodeURIComponent(client.email.trim())}?subject=${encodeURIComponent(`${quoteNo} — ${subject}`)}&body=${encodeURIComponent(buildShareMessage())}`;
+    window.open(mailto, '_blank', 'noopener,noreferrer');
   }
 
   if (isBill ? !amc : !project) return null;
@@ -680,6 +809,52 @@ export function QuoteDialog({
                       value={company.address}
                       onChange={(e) => updateCompany({ address: e.target.value })}
                       className="win-input flex-1 min-w-0"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px]">
+                    <div className="flex items-center gap-[4px]">
+                      <label htmlFor="qt-cgst" className="w-[62px] shrink-0">GSTIN:</label>
+                      <input
+                        id="qt-cgst"
+                        type="text"
+                        value={company.gstin}
+                        onChange={(e) => updateCompany({ gstin: e.target.value })}
+                        placeholder="Optional GSTIN"
+                        className="win-input flex-1 min-w-0"
+                      />
+                    </div>
+                    <div className="flex items-center gap-[4px]">
+                      <label htmlFor="qt-chsn" className="w-[66px] shrink-0">HSN/SAC:</label>
+                      <input
+                        id="qt-chsn"
+                        type="text"
+                        value={company.hsnSac}
+                        onChange={(e) => updateCompany({ hsnSac: e.target.value })}
+                        placeholder="998314"
+                        className="win-input flex-1 min-w-0"
+                      />
+                    </div>
+                    <div className="flex items-center gap-[4px]">
+                      <label htmlFor="qt-cupi" className="w-[54px] shrink-0">UPI ID:</label>
+                      <input
+                        id="qt-cupi"
+                        type="text"
+                        value={company.upiId}
+                        onChange={(e) => updateCompany({ upiId: e.target.value })}
+                        placeholder="name@upi (for QR)"
+                        className="win-input flex-1 min-w-0"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-[4px]">
+                    <label htmlFor="qt-cbank" className="w-[82px] shrink-0 pt-[2px]">Bank Details:</label>
+                    <textarea
+                      id="qt-cbank"
+                      rows={2}
+                      value={company.bankDetails}
+                      onChange={(e) => updateCompany({ bankDetails: e.target.value })}
+                      placeholder="Bank Name, A/C No, IFSC (shown on bill)"
+                      className="win-textarea flex-1 min-w-0"
                     />
                   </div>
                   <div className="flex items-center justify-between pt-[2px]">
@@ -862,16 +1037,34 @@ export function QuoteDialog({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-[6px] pt-[6px] border-t border-[#808080]">
-          <button type="button" onClick={handleDownloadHtml} className="win-btn">
-            Download HTML
-          </button>
-          <button type="button" onClick={handlePrint} className="win-btn win-btn-default">
-            Print / Save PDF
-          </button>
-          <button type="button" onClick={onClose} className="win-btn">
-            Close
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-[6px] pt-[6px] border-t border-[#808080]">
+          <div className="flex flex-wrap items-center gap-[4px]">
+            <button type="button" onClick={handleSendWhatsApp} className="win-btn win-btn-sm">
+              WhatsApp
+            </button>
+            <button type="button" onClick={handleSendEmail} className="win-btn win-btn-sm">
+              Email
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-[6px]">
+            <button
+              type="button"
+              onClick={handleSaveToHistory}
+              disabled={savingHistory}
+              className="win-btn"
+            >
+              {savingHistory ? 'Saving...' : 'Save to History'}
+            </button>
+            <button type="button" onClick={handleDownloadHtml} className="win-btn">
+              Download HTML
+            </button>
+            <button type="button" onClick={handlePrint} className="win-btn win-btn-default">
+              Print / Save PDF
+            </button>
+            <button type="button" onClick={onClose} className="win-btn">
+              Close
+            </button>
+          </div>
         </div>
       </div>
 

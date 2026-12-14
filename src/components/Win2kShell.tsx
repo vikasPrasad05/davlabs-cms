@@ -21,7 +21,7 @@ interface AlertsSummary {
 
 interface Win2kShellProps {
   title: string;
-  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' | 'import-export';
+  activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' | 'import-export' | 'reports' | 'team';
   statusText: string;
   statusError?: boolean;
   alerts?: AlertsSummary;
@@ -186,6 +186,8 @@ export function Win2kShell({
           <Link to="/payments" className="win-toolbar-btn">Payments</Link>
           <Link to="/expenses" className="win-toolbar-btn">Expenses</Link>
           <Link to="/import-export" className="win-toolbar-btn">Import/Export</Link>
+          <Link to="/reports" className="win-toolbar-btn">Reports</Link>
+          <Link to="/team" className="win-toolbar-btn">Team</Link>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
           <button
             type="button"
@@ -394,6 +396,24 @@ export function Win2kShell({
                   >
                     <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
                     <span>Import / Export</span>
+                  </Link>
+                  <Link
+                    to="/reports"
+                    className={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                      activeNav === 'reports' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                    }`}
+                  >
+                    <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                    <span>P&amp;L Reports &amp; Backup</span>
+                  </Link>
+                  <Link
+                    to="/team"
+                    className={`flex items-center gap-[6px] h-[22px] px-[4px] ${
+                      activeNav === 'team' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#EFEFEF]'
+                    }`}
+                  >
+                    <span className="inline-block w-[10px] h-[12px] bg-white border border-[#404040] shrink-0"></span>
+                    <span>Team &amp; Audit Log</span>
                   </Link>
                 </div>
               </div>

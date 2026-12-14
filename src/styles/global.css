@@ -107,10 +107,6 @@
   user-select: none;
 }
 
-.win-titlebar-inactive {
-  background: linear-gradient(90deg, #808080, #C0C0C0);
-}
-
 .win-title-btn {
   width: 16px;
   height: 14px;

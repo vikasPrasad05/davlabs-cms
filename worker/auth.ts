@@ -56,7 +56,7 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   return toHex(hashBuf) === storedHash;
 }
 
-export function generateSessionToken(): string {
+function generateSessionToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return toHex(bytes);
@@ -168,6 +168,63 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
     if (domCols.results.length > 0 && !domCols.results.some((c) => c.name === 'start_date')) {
       await db.prepare("ALTER TABLE domains_hosting ADD COLUMN start_date TEXT NOT NULL DEFAULT ''").run();
     }
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS quotes_bills (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          company_id INTEGER NOT NULL DEFAULT 1,
+          client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+          amc_id INTEGER REFERENCES amc_contracts(id) ON DELETE SET NULL,
+          doc_type TEXT NOT NULL DEFAULT 'quote',
+          doc_no TEXT NOT NULL,
+          doc_date TEXT NOT NULL DEFAULT '',
+          due_date TEXT NOT NULL DEFAULT '',
+          subject TEXT NOT NULL DEFAULT '',
+          items_json TEXT NOT NULL DEFAULT '[]',
+          discount REAL NOT NULL DEFAULT 0,
+          tax_percent REAL NOT NULL DEFAULT 0,
+          grand_total REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'Draft',
+          terms TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS client_credentials (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          company_id INTEGER NOT NULL DEFAULT 1,
+          client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          label TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'Hosting',
+          url TEXT NOT NULL DEFAULT '',
+          username TEXT NOT NULL DEFAULT '',
+          password TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS audit_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          company_id INTEGER NOT NULL DEFAULT 1,
+          user_id INTEGER,
+          username TEXT NOT NULL DEFAULT '',
+          action TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id INTEGER,
+          details TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
   }
 
   if (!skipSeed) {

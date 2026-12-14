@@ -11,6 +11,8 @@ import { ImportExportPage } from './pages/ImportExportPage';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { RenewalsPage } from './pages/RenewalsPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { TeamPage } from './pages/TeamPage';
 
 interface AlertsState {
   urgentRenewals: RenewalItem[];
@@ -81,7 +83,7 @@ export function App() {
     );
   }
 
-  const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' | 'import-export' =
+  const activeNav: 'dashboard' | 'clients' | 'renewals' | 'payments' | 'expenses' | 'import-export' | 'reports' | 'team' =
     location.pathname.startsWith('/clients')
       ? 'clients'
       : location.pathname.startsWith('/renewals')
@@ -92,7 +94,11 @@ export function App() {
             ? 'expenses'
             : location.pathname.startsWith('/import-export')
               ? 'import-export'
-              : 'dashboard';
+              : location.pathname.startsWith('/reports')
+                ? 'reports'
+                : location.pathname.startsWith('/team')
+                  ? 'team'
+                  : 'dashboard';
 
   const pageTitle =
     activeNav === 'dashboard'
@@ -105,9 +111,13 @@ export function App() {
             ? 'Expenses & Net Profit'
             : activeNav === 'import-export'
               ? 'Import / Export (Excel & PDF)'
-              : /^\/clients\/\d+/.test(location.pathname)
-                ? profileTitle
-                : 'Clients';
+              : activeNav === 'reports'
+                ? 'P&L Reports & Backup'
+                : activeNav === 'team'
+                  ? 'Team, Roles & Audit Log'
+                  : /^\/clients\/\d+/.test(location.pathname)
+                    ? profileTitle
+                    : 'Clients';
 
   return (
     <Win2kShell
@@ -160,6 +170,14 @@ export function App() {
         <Route
           path="/import-export"
           element={<ImportExportPage onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/reports"
+          element={<ReportsPage user={user} onStatus={setStatus} refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/team"
+          element={<TeamPage user={user} onStatus={setStatus} refreshKey={refreshKey} />}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

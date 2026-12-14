@@ -173,4 +173,66 @@ export interface Expense {
   created_at: string;
 }
 
+export type QuoteBillStatus = 'Draft' | 'Sent' | 'Accepted' | 'Paid';
+export type QuoteBillType = 'quote' | 'amc-bill';
+
+export interface QuoteBillRecord {
+  id: number;
+  client_id: number;
+  project_id: number | null;
+  amc_id: number | null;
+  doc_type: QuoteBillType;
+  doc_no: string;
+  doc_date: string;
+  due_date: string;
+  subject: string;
+  items_json: string;
+  discount: number;
+  tax_percent: number;
+  grand_total: number;
+  status: QuoteBillStatus;
+  terms: string;
+  created_at: string;
+}
+
+export type CredentialCategory =
+  | 'Hosting'
+  | 'Domain'
+  | 'cPanel'
+  | 'WordPress'
+  | 'FTP'
+  | 'Database'
+  | 'Email'
+  | 'Other';
+
+export interface ClientCredential {
+  id: number;
+  client_id: number;
+  label: string;
+  category: CredentialCategory;
+  url: string;
+  username: string;
+  password: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface TeamMember {
+  id: number;
+  username: string;
+  role: 'Admin' | 'Staff' | string;
+  created_at: string;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  user_id: number | null;
+  username: string;
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  details: string;
+  created_at: string;
+}
+
 

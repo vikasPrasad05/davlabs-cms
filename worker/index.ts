@@ -79,10 +79,31 @@ app.use('/api/*', async (c, next) => {
     if (!user) {
       return c.json({ error: 'Authentication required' }, 401);
     }
+    if (c.req.method === 'DELETE' && user.role !== 'Admin') {
+      return c.json({ error: 'Only Admin users can delete records.' }, 403);
+    }
     c.set('authUser', user);
   }
 
   await next();
+
+  const authUser = c.get('authUser');
+  if (
+    authUser &&
+    (c.req.method === 'POST' || c.req.method === 'PATCH' || c.req.method === 'DELETE') &&
+    c.res.status < 400 &&
+    !path.startsWith('/api/auth/')
+  ) {
+    const parts = path.replace(/^\/api\//, '').split('/');
+    const entityType = parts[0] || 'system';
+    const entityId = parts[1] && /^\d+$/.test(parts[1]) ? Number(parts[1]) : null;
+    c.env.DB.prepare(
+      'INSERT INTO audit_logs (company_id, user_id, username, action, entity_type, entity_id, details) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+      .bind(authUser.company_id, authUser.id, authUser.username, c.req.method, entityType, entityId, path)
+      .run()
+      .catch(() => {});
+  }
   c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'SAMEORIGIN');
@@ -1166,6 +1187,573 @@ app.post('/api/import', async (c) => {
   }
 
   return c.json({ inserted, skipped, errors: errors.slice(0, 20) });
+});
+
+// Quotes & Bills History
+app.get('/api/quotes', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const { results } = await c.env.DB
+    .prepare(
+      `SELECT q.*, cl.company AS client_company, cl.name AS client_name
+       FROM quotes_bills q
+       JOIN clients cl ON cl.id = q.client_id
+       WHERE q.company_id = ?
+       ORDER BY q.doc_date DESC, q.id DESC`
+    )
+    .bind(companyId)
+    .all();
+  return c.json({ quotes: results });
+});
+
+app.post('/api/quotes', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const body = (await c.req.json()) as Record<string, unknown>;
+  const clientId = Number(body.client_id);
+  const docNo = String(body.doc_no || '').trim();
+  if (!clientId || !docNo) {
+    return c.json({ error: 'Client and Document # are required.' }, 400);
+  }
+  const docType = body.doc_type === 'amc-bill' ? 'amc-bill' : 'quote';
+  const status = ['Draft', 'Sent', 'Accepted', 'Paid'].includes(String(body.status))
+    ? String(body.status)
+    : 'Draft';
+
+  const res = await c.env.DB
+    .prepare(
+      `INSERT INTO quotes_bills
+       (company_id, client_id, project_id, amc_id, doc_type, doc_no, doc_date, due_date, subject, items_json, discount, tax_percent, grand_total, status, terms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      companyId,
+      clientId,
+      body.project_id ? Number(body.project_id) : null,
+      body.amc_id ? Number(body.amc_id) : null,
+      docType,
+      docNo,
+      String(body.doc_date || todayIso()),
+      String(body.due_date || ''),
+      String(body.subject || ''),
+      typeof body.items_json === 'string' ? body.items_json : JSON.stringify(body.items || []),
+      Number(body.discount || 0),
+      Number(body.tax_percent || 0),
+      Number(body.grand_total || 0),
+      status,
+      String(body.terms || '')
+    )
+    .run();
+
+  return c.json({ id: Number(res.meta.last_row_id) }, 201);
+});
+
+app.patch('/api/quotes/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as { status?: string };
+  const status = String(body.status || '');
+  if (!['Draft', 'Sent', 'Accepted', 'Paid'].includes(status)) {
+    return c.json({ error: 'Invalid status' }, 400);
+  }
+  const res = await c.env.DB
+    .prepare('UPDATE quotes_bills SET status = ? WHERE id = ? AND company_id = ?')
+    .bind(status, id, companyId)
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Quote/Bill not found' }, 404);
+  return c.json({ ok: true });
+});
+
+app.post('/api/quotes/:id/convert', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const db = c.env.DB;
+  const q = await db
+    .prepare('SELECT * FROM quotes_bills WHERE id = ? AND company_id = ?')
+    .bind(id, companyId)
+    .first<{
+      id: number;
+      client_id: number;
+      doc_type: string;
+      doc_no: string;
+      doc_date: string;
+      due_date: string;
+      subject: string;
+      grand_total: number;
+    }>();
+  if (!q) return c.json({ error: 'Quote/Bill not found' }, 404);
+
+  let projectId: number | null = null;
+  if (q.doc_type === 'quote') {
+    const pRes = await db
+      .prepare(
+        `INSERT INTO projects (company_id, client_id, name, description, status, progress, cost, start_date, deadline)
+         VALUES (?, ?, ?, ?, 'In Progress', 0, ?, ?, ?)`
+      )
+      .bind(
+        companyId,
+        q.client_id,
+        q.subject || `Project (${q.doc_no})`,
+        `Converted from Quotation ${q.doc_no}`,
+        q.grand_total,
+        q.doc_date || todayIso(),
+        q.due_date || ''
+      )
+      .run();
+    projectId = Number(pRes.meta.last_row_id);
+  }
+
+  const payRes = await db
+    .prepare(
+      `INSERT INTO payments (company_id, client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+       VALUES (?, ?, ?, ?, '', ?, 'Pending', ?, 'Bank Transfer', ?, ?)`
+    )
+    .bind(
+      companyId,
+      q.client_id,
+      projectId,
+      q.grand_total,
+      q.due_date || todayIso(),
+      projectId ? 0 : 1,
+      q.doc_no,
+      `Auto-created from ${q.doc_type === 'amc-bill' ? 'AMC Bill' : 'Quotation'} ${q.doc_no}`
+    )
+    .run();
+
+  await db
+    .prepare("UPDATE quotes_bills SET status = 'Accepted', project_id = COALESCE(project_id, ?) WHERE id = ? AND company_id = ?")
+    .bind(projectId, id, companyId)
+    .run();
+
+  return c.json({ ok: true, project_id: projectId, payment_id: Number(payRes.meta.last_row_id) });
+});
+
+app.delete('/api/quotes/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const res = await c.env.DB
+    .prepare('DELETE FROM quotes_bills WHERE id = ? AND company_id = ?')
+    .bind(id, companyId)
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Quote/Bill not found' }, 404);
+  return c.json({ ok: true });
+});
+
+// Client Credentials Vault
+app.post('/api/credentials', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const body = (await c.req.json()) as Record<string, unknown>;
+  const clientId = Number(body.client_id);
+  const label = String(body.label || '').trim();
+  if (!clientId || !label) return c.json({ error: 'Client and Label are required.' }, 400);
+  const res = await c.env.DB
+    .prepare(
+      `INSERT INTO client_credentials (company_id, client_id, label, category, url, username, password, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      companyId,
+      clientId,
+      label,
+      String(body.category || 'Hosting'),
+      String(body.url || ''),
+      String(body.username || ''),
+      String(body.password || ''),
+      String(body.notes || '')
+    )
+    .run();
+  return c.json({ id: Number(res.meta.last_row_id) }, 201);
+});
+
+app.patch('/api/credentials/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as Record<string, unknown>;
+  const label = String(body.label || '').trim();
+  if (!label) return c.json({ error: 'Label is required.' }, 400);
+  const res = await c.env.DB
+    .prepare(
+      `UPDATE client_credentials SET label = ?, category = ?, url = ?, username = ?, password = ?, notes = ?
+       WHERE id = ? AND company_id = ?`
+    )
+    .bind(
+      label,
+      String(body.category || 'Hosting'),
+      String(body.url || ''),
+      String(body.username || ''),
+      String(body.password || ''),
+      String(body.notes || ''),
+      id,
+      companyId
+    )
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Credential not found' }, 404);
+  return c.json({ ok: true });
+});
+
+app.delete('/api/credentials/:id', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const id = Number(c.req.param('id'));
+  const res = await c.env.DB
+    .prepare('DELETE FROM client_credentials WHERE id = ? AND company_id = ?')
+    .bind(id, companyId)
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Credential not found' }, 404);
+  return c.json({ ok: true });
+});
+
+// Team Management & Audit Logs
+app.get('/api/team', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const { results } = await c.env.DB
+    .prepare('SELECT id, username, role, created_at FROM users WHERE company_id = ? ORDER BY id ASC')
+    .bind(companyId)
+    .all();
+  return c.json({ members: results });
+});
+
+app.post('/api/team', async (c) => {
+  const authUser = c.get('authUser');
+  if (authUser.role !== 'Admin') {
+    return c.json({ error: 'Only Admin can add team members.' }, 403);
+  }
+  const body = (await c.req.json()) as { username?: string; password?: string; role?: string };
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  const role = body.role === 'Admin' ? 'Admin' : 'Staff';
+
+  if (username.length < 3 || !/^[a-zA-Z0-9_.-]+$/.test(username)) {
+    return c.json({ error: 'User ID must be at least 3 chars (letters, numbers, _, ., -).' }, 400);
+  }
+  if (password.length < 4) {
+    return c.json({ error: 'Password must be at least 4 characters.' }, 400);
+  }
+  const existing = await c.env.DB
+    .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)')
+    .bind(username)
+    .first();
+  if (existing) {
+    return c.json({ error: 'User ID is already taken.' }, 409);
+  }
+  const hash = await hashPassword(password);
+  const res = await c.env.DB
+    .prepare('INSERT INTO users (company_id, username, password_hash, role) VALUES (?, ?, ?, ?)')
+    .bind(authUser.company_id, username, hash, role)
+    .run();
+  return c.json({ id: Number(res.meta.last_row_id) }, 201);
+});
+
+app.patch('/api/team/:id', async (c) => {
+  const authUser = c.get('authUser');
+  if (authUser.role !== 'Admin') {
+    return c.json({ error: 'Only Admin can update team members.' }, 403);
+  }
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as { role?: string; password?: string };
+  if (body.role) {
+    const role = body.role === 'Admin' ? 'Admin' : 'Staff';
+    await c.env.DB
+      .prepare('UPDATE users SET role = ? WHERE id = ? AND company_id = ?')
+      .bind(role, id, authUser.company_id)
+      .run();
+  }
+  if (body.password && body.password.length >= 4) {
+    const hash = await hashPassword(body.password);
+    await c.env.DB
+      .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND company_id = ?')
+      .bind(hash, id, authUser.company_id)
+      .run();
+  }
+  return c.json({ ok: true });
+});
+
+app.delete('/api/team/:id', async (c) => {
+  const authUser = c.get('authUser');
+  const id = Number(c.req.param('id'));
+  if (id === authUser.id) {
+    return c.json({ error: 'You cannot delete your own account.' }, 400);
+  }
+  const res = await c.env.DB
+    .prepare('DELETE FROM users WHERE id = ? AND company_id = ?')
+    .bind(id, authUser.company_id)
+    .run();
+  if (res.meta.changes === 0) return c.json({ error: 'Member not found' }, 404);
+  return c.json({ ok: true });
+});
+
+app.get('/api/audit-logs', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const { results } = await c.env.DB
+    .prepare('SELECT * FROM audit_logs WHERE company_id = ? ORDER BY id DESC LIMIT 200')
+    .bind(companyId)
+    .all();
+  return c.json({ logs: results });
+});
+
+// Profit & Loss Report
+app.get('/api/reports/pnl', async (c) => {
+  const companyId = c.get('authUser').company_id;
+  const year = String(c.req.query('year') || new Date().getFullYear());
+  const db = c.env.DB;
+
+  const [payRes, expRes, clients] = await Promise.all([
+    db
+      .prepare(
+        `SELECT substr(payment_date, 1, 7) AS ym, SUM(amount) AS total
+         FROM payments
+         WHERE company_id = ? AND status = 'Received' AND payment_date LIKE ?
+         GROUP BY ym`
+      )
+      .bind(companyId, `${year}-%`)
+      .all<{ ym: string; total: number }>(),
+    db
+      .prepare(
+        `SELECT substr(expense_date, 1, 7) AS ym, SUM(amount) AS total
+         FROM expenses
+         WHERE company_id = ? AND expense_date LIKE ?
+         GROUP BY ym`
+      )
+      .bind(companyId, `${year}-%`)
+      .all<{ ym: string; total: number }>(),
+    listClientsWithStats(db, companyId),
+  ]);
+
+  const incomeMap = new Map(payRes.results.map((r) => [r.ym, Number(r.total || 0)]));
+  const expMap = new Map(expRes.results.map((r) => [r.ym, Number(r.total || 0)]));
+
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const m = String(i + 1).padStart(2, '0');
+    const ym = `${year}-${m}`;
+    const income = incomeMap.get(ym) || 0;
+    const expense = expMap.get(ym) || 0;
+    return { ym, monthIndex: i + 1, income, expense, net: income - expense };
+  });
+
+  return c.json({
+    year,
+    months,
+    clients: clients.map((cl) => ({
+      id: cl.id,
+      company: cl.company,
+      name: cl.name,
+      billed: cl.total_project_cost,
+      received: cl.amount_received,
+      expenses: cl.total_expenses,
+      net_profit: cl.net_profit,
+      pending_dues: cl.pending_dues,
+    })),
+  });
+});
+
+// Full Company JSON Backup & Restore
+app.get('/api/backup', async (c) => {
+  const authUser = c.get('authUser');
+  const companyId = authUser.company_id;
+  const db = c.env.DB;
+  const [clients, projects, services, amcs, domains, payments, expenses, reminders, quotesBills, credentials] =
+    await Promise.all([
+      db.prepare('SELECT * FROM clients WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM projects WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM service_history WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM amc_contracts WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM domains_hosting WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM payments WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM expenses WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM reminders WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM quotes_bills WHERE company_id = ?').bind(companyId).all(),
+      db.prepare('SELECT * FROM client_credentials WHERE company_id = ?').bind(companyId).all(),
+    ]);
+
+  return c.json({
+    backup_version: 1,
+    exported_at: new Date().toISOString(),
+    company_name: authUser.company_name,
+    data: {
+      clients: clients.results,
+      projects: projects.results,
+      services: services.results,
+      amcs: amcs.results,
+      domains: domains.results,
+      payments: payments.results,
+      expenses: expenses.results,
+      reminders: reminders.results,
+      quotes_bills: quotesBills.results,
+      credentials: credentials.results,
+    },
+  });
+});
+
+app.post('/api/restore', async (c) => {
+  const authUser = c.get('authUser');
+  if (authUser.role !== 'Admin') {
+    return c.json({ error: 'Only Admin can restore a backup.' }, 403);
+  }
+  const companyId = authUser.company_id;
+  const db = c.env.DB;
+  const body = (await c.req.json()) as { data?: Record<string, Record<string, unknown>[]> };
+  const d = body?.data;
+  if (!d || !Array.isArray(d.clients)) {
+    return c.json({ error: 'Invalid backup JSON format.' }, 400);
+  }
+
+  // Clear existing company records cleanly (respecting foreign keys)
+  for (const tbl of [
+    'client_credentials',
+    'quotes_bills',
+    'reminders',
+    'expenses',
+    'payments',
+    'domains_hosting',
+    'amc_contracts',
+    'service_history',
+    'projects',
+    'clients',
+  ]) {
+    await db.prepare(`DELETE FROM ${tbl} WHERE company_id = ?`).bind(companyId).run();
+  }
+
+  const clientIdMap = new Map<number, number>();
+  for (const r of d.clients) {
+    const res = await db
+      .prepare(
+        `INSERT INTO clients (company_id, name, company, email, phone, whatsapp, address, status, services_summary, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        companyId,
+        String(r.name || ''),
+        String(r.company || r.name || 'Client'),
+        String(r.email || ''),
+        String(r.phone || ''),
+        String(r.whatsapp || ''),
+        String(r.address || ''),
+        String(r.status || 'Active'),
+        String(r.services_summary || ''),
+        String(r.notes || '')
+      )
+      .run();
+    clientIdMap.set(Number(r.id), Number(res.meta.last_row_id));
+  }
+
+  const projectIdMap = new Map<number, number>();
+  for (const r of d.projects || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    const res = await db
+      .prepare(
+        `INSERT INTO projects (company_id, client_id, name, description, status, progress, cost, start_date, deadline)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        companyId,
+        cid,
+        String(r.name || ''),
+        String(r.description || ''),
+        String(r.status || 'In Progress'),
+        Number(r.progress || 0),
+        Number(r.cost || 0),
+        String(r.start_date || ''),
+        String(r.deadline || '')
+      )
+      .run();
+    projectIdMap.set(Number(r.id), Number(res.meta.last_row_id));
+  }
+
+  for (const r of d.services || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    await db
+      .prepare(
+        `INSERT INTO service_history (company_id, client_id, service_name, category, service_date, status, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.service_name || ''), String(r.category || 'Development'), String(r.service_date || ''), String(r.status || 'Completed'), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.amcs || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    await db
+      .prepare(
+        `INSERT INTO amc_contracts (company_id, client_id, plan_name, billing_cycle, status, start_date, expiry_date, annual_fee, covered_services, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.plan_name || ''), String(r.billing_cycle || 'Yearly'), String(r.status || 'Active'), String(r.start_date || ''), String(r.expiry_date || ''), Number(r.annual_fee || 0), String(r.covered_services || ''), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.domains || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    await db
+      .prepare(
+        `INSERT INTO domains_hosting (company_id, client_id, type, domain_name, provider, plan_details, start_date, expiry_date, duration_years, renewal_cost, auto_renew, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.type || 'Domain'), String(r.domain_name || ''), String(r.provider || ''), String(r.plan_details || ''), String(r.start_date || ''), String(r.expiry_date || ''), Number(r.duration_years || 1), Number(r.renewal_cost || 0), Number(r.auto_renew || 0), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.payments || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    const pid = r.project_id ? projectIdMap.get(Number(r.project_id)) ?? null : null;
+    await db
+      .prepare(
+        `INSERT INTO payments (company_id, client_id, project_id, amount, payment_date, due_date, status, is_standalone_due, method, reference, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, pid, Number(r.amount || 0), String(r.payment_date || ''), String(r.due_date || ''), String(r.status || 'Received'), Number(r.is_standalone_due || 0), String(r.method || 'UPI'), String(r.reference || ''), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.expenses || []) {
+    const cid = r.client_id ? clientIdMap.get(Number(r.client_id)) ?? null : null;
+    const pid = r.project_id ? projectIdMap.get(Number(r.project_id)) ?? null : null;
+    await db
+      .prepare(
+        `INSERT INTO expenses (company_id, client_id, project_id, category, title, amount, expense_date, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, pid, String(r.category || 'Other'), String(r.title || ''), Number(r.amount || 0), String(r.expense_date || ''), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.reminders || []) {
+    const cid = r.client_id ? clientIdMap.get(Number(r.client_id)) ?? null : null;
+    await db
+      .prepare(
+        `INSERT INTO reminders (company_id, client_id, title, due_date, priority, is_done, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.title || ''), String(r.due_date || ''), String(r.priority || 'Normal'), Number(r.is_done || 0), String(r.notes || ''))
+      .run();
+  }
+
+  for (const r of d.quotes_bills || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    await db
+      .prepare(
+        `INSERT INTO quotes_bills (company_id, client_id, doc_type, doc_no, doc_date, due_date, subject, items_json, discount, tax_percent, grand_total, status, terms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.doc_type || 'quote'), String(r.doc_no || ''), String(r.doc_date || ''), String(r.due_date || ''), String(r.subject || ''), String(r.items_json || '[]'), Number(r.discount || 0), Number(r.tax_percent || 0), Number(r.grand_total || 0), String(r.status || 'Draft'), String(r.terms || ''))
+      .run();
+  }
+
+  for (const r of d.credentials || []) {
+    const cid = clientIdMap.get(Number(r.client_id));
+    if (!cid) continue;
+    await db
+      .prepare(
+        `INSERT INTO client_credentials (company_id, client_id, label, category, url, username, password, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(companyId, cid, String(r.label || ''), String(r.category || 'Hosting'), String(r.url || ''), String(r.username || ''), String(r.password || ''), String(r.notes || ''))
+      .run();
+  }
+
+  return c.json({ ok: true, restored_clients: clientIdMap.size });
 });
 
 // SPA fallback to Cloudflare Static Assets

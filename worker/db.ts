@@ -2,11 +2,13 @@ import { addDaysIso, daysUntil } from '../src/lib/format';
 import type {
   AmcContract,
   Client,
+  ClientCredential,
   ClientWithStats,
   DomainHosting,
   Expense,
   Payment,
   Project,
+  QuoteBillRecord,
   Reminder,
   RenewalItem,
   ServiceRecord,
@@ -523,7 +525,7 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
   const client = all.find((c) => c.id === id);
   if (!client) return null;
 
-  const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes, expensesRes] = await Promise.all([
+  const [projectsRes, servicesRes, amcsRes, domainsRes, paymentsRes, remindersRes, expensesRes, quotesRes, credsRes] = await Promise.all([
     db.prepare('SELECT * FROM projects WHERE client_id = ? AND company_id = ? ORDER BY deadline ASC, id DESC').bind(id, companyId).all<Project>(),
     db.prepare('SELECT * FROM service_history WHERE client_id = ? AND company_id = ? ORDER BY service_date DESC, id DESC').bind(id, companyId).all<ServiceRecord>(),
     db.prepare('SELECT * FROM amc_contracts WHERE client_id = ? AND company_id = ? ORDER BY expiry_date DESC, id DESC').bind(id, companyId).all<AmcContract>(),
@@ -553,6 +555,8 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
       )
       .bind(id, companyId)
       .all<Expense>(),
+    db.prepare('SELECT * FROM quotes_bills WHERE client_id = ? AND company_id = ? ORDER BY doc_date DESC, id DESC').bind(id, companyId).all<QuoteBillRecord>(),
+    db.prepare('SELECT * FROM client_credentials WHERE client_id = ? AND company_id = ? ORDER BY id DESC').bind(id, companyId).all<ClientCredential>(),
   ]);
 
   return {
@@ -564,6 +568,8 @@ export async function getClientProfile(db: D1Database, companyId: number, id: nu
     payments: paymentsRes.results,
     reminders: remindersRes.results,
     expenses: expensesRes.results,
+    quotesBills: quotesRes.results,
+    credentials: credsRes.results,
   };
 }
 

@@ -83,7 +83,7 @@ export function addYearsToDateIso(baseDateStr: string, years: number): string {
   return addMonthsToDateIso(baseDateStr, years * 12);
 }
 
-export const ALERT_WHATSAPP_NUMBER = '917383149649';
+const ALERT_WHATSAPP_NUMBER = '917383149649';
 
 export function buildSubscriptionAlertMessage(params: {
   clientCompany: string;

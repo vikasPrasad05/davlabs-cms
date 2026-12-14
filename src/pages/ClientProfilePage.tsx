@@ -18,12 +18,15 @@ import {
 import type {
   AmcBillingCycle,
   AmcContract,
+  ClientCredential,
   ClientWithStats,
+  CredentialCategory,
   DomainHosting,
   Expense,
   ExpenseCategory,
   Payment,
   Project,
+  QuoteBillRecord,
   Reminder,
   ServiceRecord,
 } from '../lib/types';
@@ -37,9 +40,11 @@ interface ProfileData {
   payments: Payment[];
   reminders: Reminder[];
   expenses: Expense[];
+  quotesBills: QuoteBillRecord[];
+  credentials: ClientCredential[];
 }
 
-type TabKey = 'projects' | 'services' | 'amc' | 'domains' | 'payments' | 'expenses' | 'reminders';
+type TabKey = 'projects' | 'services' | 'amc' | 'domains' | 'payments' | 'expenses' | 'reminders' | 'quotes' | 'credentials';
 
 interface ClientProfilePageProps {
   onStatus: (msg: string, isErr?: boolean) => void;
@@ -84,6 +89,18 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
   const [expOpen, setExpOpen] = useState(false);
   const [expForm, setExpForm] = useState({ id: '', category: 'Domain' as ExpenseCategory, title: '', amount: '', expense_date: today, notes: '' });
 
+  const [credOpen, setCredOpen] = useState(false);
+  const [credForm, setCredForm] = useState({
+    id: '',
+    label: '',
+    category: 'Hosting' as CredentialCategory,
+    url: '',
+    username: '',
+    password: '',
+    notes: '',
+  });
+  const [revealedCredIds, setRevealedCredIds] = useState<Record<number, boolean>>({});
+
   async function load() {
     if (!id) return;
     try {
@@ -115,7 +132,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
     return <div className="win-groupbox">Loading client profile...</div>;
   }
 
-  const { client, projects, services, amcs, domains, payments, reminders, expenses } = profile;
+  const { client, projects, services, amcs, domains, payments, reminders, expenses, quotesBills = [], credentials = [] } = profile;
   const baseReceived = payForm.id ? Math.max(0, client.amount_received - editingPayOrigAmt) : client.amount_received;
   const livePending = Math.max(0, Number(payForm.total_cost || 0) - (baseReceived + Number(payForm.amount || 0)));
 
@@ -455,6 +472,12 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         </button>
         <button type="button" onClick={() => switchTab('reminders')} className={`win-tab ${activeTab === 'reminders' ? 'win-tab-active' : ''}`}>
           Reminders ({reminders.filter((r) => !r.is_done).length})
+        </button>
+        <button type="button" onClick={() => switchTab('quotes')} className={`win-tab ${activeTab === 'quotes' ? 'win-tab-active' : ''}`}>
+          Quotes &amp; Bills ({quotesBills.length})
+        </button>
+        <button type="button" onClick={() => switchTab('credentials')} className={`win-tab ${activeTab === 'credentials' ? 'win-tab-active' : ''}`}>
+          Credentials Vault ({credentials.length})
         </button>
       </div>
 
@@ -1002,6 +1025,260 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
             </div>
           </section>
         )}
+
+        {activeTab === 'quotes' && (
+          <section className="space-y-[6px]">
+            <div className="flex items-center justify-between">
+              <span className="font-bold">Saved Quotations &amp; Bills History</span>
+              <span className="text-[11px] text-[#404040]">
+                Use &quot;Save to History&quot; inside Gen-Quote or Gen-bill to track here.
+              </span>
+            </div>
+            <div className="win-grid-wrap">
+              <table className="win-grid">
+                <thead>
+                  <tr>
+                    <th>Doc #</th>
+                    <th>Type</th>
+                    <th>Date</th>
+                    <th>Valid / Due</th>
+                    <th>Subject</th>
+                    <th className="text-right">Total</th>
+                    <th>Status</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {quotesBills.length === 0 ? (
+                    <tr><td colSpan={8}>No saved quotations or bills yet.</td></tr>
+                  ) : (
+                    quotesBills.map((qb) => (
+                      <tr key={qb.id}>
+                        <td className="font-bold tabular-nums">{qb.doc_no}</td>
+                        <td>{qb.doc_type === 'amc-bill' ? 'AMC Bill' : 'Quotation'}</td>
+                        <td className="tabular-nums">{formatDate(qb.doc_date)}</td>
+                        <td className="tabular-nums">{formatDate(qb.due_date)}</td>
+                        <td>{qb.subject || '—'}</td>
+                        <td className="text-right tabular-nums font-bold">{formatCurrency(qb.grand_total)}</td>
+                        <td>
+                          <select
+                            value={qb.status}
+                            onChange={async (e) => {
+                              try {
+                                await apiRequest(`/api/quotes/${qb.id}`, 'PATCH', { status: e.target.value });
+                                onStatus(`Updated ${qb.doc_no} status to ${e.target.value}.`);
+                                await load();
+                              } catch (err) {
+                                onStatus((err as Error).message, true);
+                              }
+                            }}
+                            className="win-select"
+                          >
+                            <option value="Draft">Draft</option>
+                            <option value="Sent">Sent</option>
+                            <option value="Accepted">Accepted</option>
+                            <option value="Paid">Paid</option>
+                          </select>
+                        </td>
+                        <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
+                          <div className="inline-flex items-center gap-[4px]">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!confirm(`Convert ${qb.doc_no} into ${qb.doc_type === 'quote' ? 'a Project & Pending Payment' : 'a Pending Payment'}?`)) return;
+                                try {
+                                  await apiRequest(`/api/quotes/${qb.id}/convert`, 'POST');
+                                  onStatus(`Converted ${qb.doc_no} successfully.`);
+                                  await load();
+                                } catch (err) {
+                                  onStatus((err as Error).message, true);
+                                }
+                              }}
+                              className="win-btn win-btn-sm"
+                              title="Create Project / Pending Payment from this document"
+                            >
+                              Convert
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const raw = (client.whatsapp || client.phone || '').replace(/[^0-9]/g, '');
+                                if (!raw) {
+                                  onStatus('Client WhatsApp / Phone missing.', true);
+                                  return;
+                                }
+                                const ph = raw.length === 10 ? `91${raw}` : raw;
+                                const msg = `Hello ${client.name || client.company},\nDocument: ${qb.doc_no} (${qb.doc_type === 'amc-bill' ? 'AMC Bill' : 'Quotation'})\nSubject: ${qb.subject}\nAmount: ${formatCurrency(qb.grand_total)}\nDue / Valid: ${formatDate(qb.due_date)}\nThank you!`;
+                                window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                              }}
+                              className="win-btn win-btn-sm"
+                            >
+                              WhatsApp
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteItem(`/api/quotes/${qb.id}`, qb.doc_no)}
+                              className="win-btn win-btn-sm"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {activeTab === 'credentials' && (
+          <section className="space-y-[6px]">
+            <div className="flex items-center justify-between">
+              <span className="font-bold">Client Credentials &amp; Assets Vault</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCredForm({
+                    id: '',
+                    label: '',
+                    category: 'Hosting',
+                    url: '',
+                    username: '',
+                    password: '',
+                    notes: '',
+                  });
+                  setCredOpen(true);
+                }}
+                className="win-btn win-btn-sm"
+              >
+                + Add Credential...
+              </button>
+            </div>
+            <div className="win-grid-wrap">
+              <table className="win-grid">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Category</th>
+                    <th>Login URL</th>
+                    <th>Username</th>
+                    <th>Password</th>
+                    <th>Notes</th>
+                    <th className="text-center w-[1%] whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credentials.length === 0 ? (
+                    <tr><td colSpan={7}>No credentials stored for this client yet.</td></tr>
+                  ) : (
+                    credentials.map((cr) => {
+                      const revealed = Boolean(revealedCredIds[cr.id]);
+                      return (
+                        <tr key={cr.id}>
+                          <td className="font-bold">{cr.label}</td>
+                          <td>{cr.category}</td>
+                          <td>
+                            {cr.url ? (
+                              <a
+                                href={cr.url.startsWith('http') ? cr.url : `https://${cr.url}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[#0A246A] underline"
+                              >
+                                {cr.url}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>
+                            <div className="inline-flex items-center gap-[4px]">
+                              <span>{cr.username || '—'}</span>
+                              {cr.username && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(cr.username);
+                                    onStatus('Username copied.');
+                                  }}
+                                  className="win-btn win-btn-sm"
+                                >
+                                  Copy
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="inline-flex items-center gap-[4px]">
+                              <span className="font-mono">
+                                {cr.password ? (revealed ? cr.password : '••••••••') : '—'}
+                              </span>
+                              {cr.password && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedCredIds((prev) => ({ ...prev, [cr.id]: !prev[cr.id] }))
+                                    }
+                                    className="win-btn win-btn-sm"
+                                  >
+                                    {revealed ? 'Hide' : 'Show'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(cr.password);
+                                      onStatus('Password copied.');
+                                    }}
+                                    className="win-btn win-btn-sm"
+                                  >
+                                    Copy
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                          <td>{cr.notes || '—'}</td>
+                          <td className="w-[1%] whitespace-nowrap" style={{ padding: '4px 6px' }}>
+                            <div className="inline-flex items-center gap-[4px]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCredForm({
+                                    id: String(cr.id),
+                                    label: cr.label,
+                                    category: cr.category,
+                                    url: cr.url,
+                                    username: cr.username,
+                                    password: cr.password,
+                                    notes: cr.notes,
+                                  });
+                                  setCredOpen(true);
+                                }}
+                                className="win-btn win-btn-sm"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteItem(`/api/credentials/${cr.id}`, cr.label)}
+                                className="win-btn win-btn-sm"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Dialogs */}
@@ -1244,12 +1521,76 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
           </div>
         </form>
       </WinDialog>
+      <WinDialog
+        open={credOpen}
+        onClose={() => setCredOpen(false)}
+        title={credForm.id ? 'Edit Credential' : 'Add Credential'}
+        maxWidth="max-w-[440px]"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const url = credForm.id ? `/api/credentials/${credForm.id}` : '/api/credentials';
+              await apiRequest(url, credForm.id ? 'PATCH' : 'POST', {
+                ...credForm,
+                client_id: client.id,
+              });
+              setCredOpen(false);
+              onStatus('Credential saved.');
+              await load();
+            } catch (err) {
+              onStatus((err as Error).message, true);
+            }
+          }}
+          className="p-[8px] space-y-[5px]"
+        >
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-lbl" className="w-[92px] shrink-0">Label *:</label>
+            <input id="cr-lbl" type="text" required value={credForm.label} onChange={(e) => setCredForm({ ...credForm, label: e.target.value })} placeholder="e.g. Hostinger cPanel" className="win-input flex-1" />
+          </div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-cat" className="w-[92px] shrink-0">Category:</label>
+            <select id="cr-cat" value={credForm.category} onChange={(e) => setCredForm({ ...credForm, category: e.target.value as CredentialCategory })} className="win-select flex-1">
+              <option value="Hosting">Hosting</option>
+              <option value="Domain">Domain</option>
+              <option value="cPanel">cPanel</option>
+              <option value="WordPress">WordPress</option>
+              <option value="FTP">FTP</option>
+              <option value="Database">Database</option>
+              <option value="Email">Email</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-url" className="w-[92px] shrink-0">Login URL:</label>
+            <input id="cr-url" type="text" value={credForm.url} onChange={(e) => setCredForm({ ...credForm, url: e.target.value })} placeholder="https://..." className="win-input flex-1" />
+          </div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-usr" className="w-[92px] shrink-0">Username:</label>
+            <input id="cr-usr" type="text" value={credForm.username} onChange={(e) => setCredForm({ ...credForm, username: e.target.value })} className="win-input flex-1" />
+          </div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-pwd" className="w-[92px] shrink-0">Password:</label>
+            <input id="cr-pwd" type="text" value={credForm.password} onChange={(e) => setCredForm({ ...credForm, password: e.target.value })} className="win-input flex-1" />
+          </div>
+          <div className="flex items-center gap-[6px]">
+            <label htmlFor="cr-notes" className="w-[92px] shrink-0">Notes:</label>
+            <input id="cr-notes" type="text" value={credForm.notes} onChange={(e) => setCredForm({ ...credForm, notes: e.target.value })} className="win-input flex-1" />
+          </div>
+          <div className="flex justify-end gap-[6px] pt-[8px]">
+            <button type="submit" className="win-btn win-btn-default">OK</button>
+            <button type="button" onClick={() => setCredOpen(false)} className="win-btn">Cancel</button>
+          </div>
+        </form>
+      </WinDialog>
       <QuoteDialog
         open={quoteProject !== null}
         onClose={() => setQuoteProject(null)}
         client={client}
         project={quoteProject}
         onStatus={onStatus}
+        onSaved={load}
       />
       <QuoteDialog
         open={billAmc !== null}
@@ -1258,6 +1599,7 @@ export function ClientProfilePage({ onStatus, onTitleChange, refreshKey }: Clien
         amc={billAmc}
         mode="amc-bill"
         onStatus={onStatus}
+        onSaved={load}
       />
     </>
   );
