@@ -180,25 +180,11 @@ export function Win2kShell({
 
         {/* 2. Toolbar */}
         <div className="h-[31px] px-[3px] py-[2px] flex items-center gap-[3px] shrink-0 overflow-x-auto">
+          <Link to="/" className="win-toolbar-btn">Home</Link>
           <Link to="/clients?new=1" className="win-toolbar-btn">New</Link>
           <Link to="/clients" className="win-toolbar-btn">Clients</Link>
-          <Link to="/renewals" className="win-toolbar-btn">Renewals</Link>
           <Link to="/payments" className="win-toolbar-btn">Payments</Link>
-          <Link to="/expenses" className="win-toolbar-btn">Expenses</Link>
-          <Link to="/import-export" className="win-toolbar-btn">Import/Export</Link>
-          <Link to="/reports" className="win-toolbar-btn">Reports</Link>
-          <Link to="/team" className="win-toolbar-btn">Team</Link>
           <div className="win-sep-v h-[20px] mx-[2px]"></div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setAlertsOpen((v) => !v);
-            }}
-            className="win-toolbar-btn relative"
-          >
-            Alerts ({alertCount})
-          </button>
           <button
             type="button"
             onClick={() => (onRefresh ? onRefresh() : window.location.reload())}
@@ -206,8 +192,6 @@ export function Win2kShell({
           >
             Refresh
           </button>
-          <div className="win-sep-v h-[20px] mx-[2px]"></div>
-          <Link to="/" className="win-toolbar-btn">Home</Link>
         </div>
 
         <div className="win-sep-h shrink-0"></div>
