@@ -33,6 +33,8 @@ type Bindings = {
   ASSETS: Fetcher;
   SKIP_SEED?: string;
   ALERT_WEBHOOK_URL?: string;
+  RESEND_API_KEY?: string;
+  BACKUP_FROM_EMAIL?: string;
 };
 
 type Variables = {
@@ -1543,11 +1545,7 @@ app.get('/api/reports/pnl', async (c) => {
   });
 });
 
-// Full Company JSON Backup & Restore
-app.get('/api/backup', async (c) => {
-  const authUser = c.get('authUser');
-  const companyId = authUser.company_id;
-  const db = c.env.DB;
+export async function buildCompanyBackupPayload(db: D1Database, companyId: number, companyName: string) {
   const [clients, projects, services, amcs, domains, payments, expenses, reminders, quotesBills, credentials] =
     await Promise.all([
       db.prepare('SELECT * FROM clients WHERE company_id = ?').bind(companyId).all(),
@@ -1562,10 +1560,10 @@ app.get('/api/backup', async (c) => {
       db.prepare('SELECT * FROM client_credentials WHERE company_id = ?').bind(companyId).all(),
     ]);
 
-  return c.json({
+  return {
     backup_version: 1,
     exported_at: new Date().toISOString(),
-    company_name: authUser.company_name,
+    company_name: companyName,
     data: {
       clients: clients.results,
       projects: projects.results,
@@ -1578,7 +1576,268 @@ app.get('/api/backup', async (c) => {
       quotes_bills: quotesBills.results,
       credentials: credentials.results,
     },
+  };
+}
+
+function toBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function sendBackupEmail(opts: {
+  apiKey: string;
+  fromEmail: string;
+  toEmail: string;
+  companyName: string;
+  monthLabel: string;
+  backupJson: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const filename = `DAVLABS-Backup-${opts.monthLabel}.json`;
+  const resp = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${opts.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: opts.fromEmail || 'DAVLABS Backup <onboarding@resend.dev>',
+      to: [opts.toEmail],
+      subject: `${opts.companyName} — Monthly Auto Backup (${opts.monthLabel})`,
+      html: `<p>Hello,</p><p>Attached is the automatic monthly JSON backup for <strong>${opts.companyName}</strong> (${opts.monthLabel}).</p><p>Keep this file safe. You can restore it anytime from <strong>P&amp;L Reports &amp; Backup &rarr; Restore Backup</strong>.</p>`,
+      text: `Attached is the automatic monthly JSON backup for ${opts.companyName} (${opts.monthLabel}).`,
+      attachments: [
+        {
+          filename,
+          content: toBase64Utf8(opts.backupJson),
+        },
+      ],
+    }),
   });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    return { ok: false, error: `Email API error (${resp.status}): ${errText.slice(0, 200)}` };
+  }
+  return { ok: true };
+}
+
+interface BackupSettingsRow {
+  company_id: number;
+  company_name: string;
+  backup_email: string;
+  auto_monthly_enabled: number;
+  resend_api_key: string;
+  from_email: string;
+  last_backup_month: string;
+  last_backup_status: string;
+  last_backup_at: string;
+}
+
+const DEFAULT_BACKUP_EMAIL = 'vikasprasad888999@gmail.com';
+
+export async function runAutoMonthlyBackups(
+  db: D1Database,
+  env: { RESEND_API_KEY?: string; BACKUP_FROM_EMAIL?: string },
+  forceCompanyId?: number
+): Promise<{ sent: number; skipped: number; errors: string[] }> {
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const nowIso = new Date().toISOString();
+  let sent = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  const query = forceCompanyId
+    ? `SELECT c.id AS company_id, c.name AS company_name,
+         COALESCE(bs.backup_email, '') AS backup_email,
+         COALESCE(bs.auto_monthly_enabled, 1) AS auto_monthly_enabled,
+         COALESCE(bs.resend_api_key, '') AS resend_api_key,
+         COALESCE(bs.from_email, '') AS from_email,
+         COALESCE(bs.last_backup_month, '') AS last_backup_month,
+         COALESCE(bs.last_backup_status, '') AS last_backup_status,
+         COALESCE(bs.last_backup_at, '') AS last_backup_at
+       FROM companies c
+       LEFT JOIN backup_settings bs ON bs.company_id = c.id
+       WHERE c.id = ?`
+    : `SELECT c.id AS company_id, c.name AS company_name,
+         COALESCE(bs.backup_email, '') AS backup_email,
+         COALESCE(bs.auto_monthly_enabled, 1) AS auto_monthly_enabled,
+         COALESCE(bs.resend_api_key, '') AS resend_api_key,
+         COALESCE(bs.from_email, '') AS from_email,
+         COALESCE(bs.last_backup_month, '') AS last_backup_month,
+         COALESCE(bs.last_backup_status, '') AS last_backup_status,
+         COALESCE(bs.last_backup_at, '') AS last_backup_at
+       FROM companies c
+       LEFT JOIN backup_settings bs ON bs.company_id = c.id`;
+
+  const rowsRes = forceCompanyId
+    ? await db.prepare(query).bind(forceCompanyId).all<BackupSettingsRow>()
+    : await db.prepare(query).all<BackupSettingsRow>();
+
+  for (const row of rowsRes.results) {
+    const email = row.backup_email.trim() || DEFAULT_BACKUP_EMAIL;
+    if (!email || (!forceCompanyId && (row.auto_monthly_enabled !== 1 || row.last_backup_month === currentMonth))) {
+      skipped++;
+      continue;
+    }
+
+    const apiKey = row.resend_api_key.trim() || (env.RESEND_API_KEY ?? '').trim();
+    if (!apiKey) {
+      const msg = 'Resend API key not configured';
+      errors.push(`${row.company_name}: ${msg}`);
+      await db
+        .prepare(
+          `INSERT INTO backup_settings (company_id, backup_email, auto_monthly_enabled, resend_api_key, from_email, last_backup_month, last_backup_status, last_backup_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(company_id) DO UPDATE SET last_backup_status = excluded.last_backup_status, last_backup_at = excluded.last_backup_at`
+        )
+        .bind(row.company_id, email, row.auto_monthly_enabled, row.resend_api_key, row.from_email, row.last_backup_month, `Failed: ${msg}`, nowIso)
+        .run();
+      continue;
+    }
+
+    const payload = await buildCompanyBackupPayload(db, row.company_id, row.company_name);
+    const jsonStr = JSON.stringify(payload, null, 2);
+    const fromEmail = row.from_email.trim() || (env.BACKUP_FROM_EMAIL ?? '').trim() || 'DAVLABS Backup <onboarding@resend.dev>';
+
+    const res = await sendBackupEmail({
+      apiKey,
+      fromEmail,
+      toEmail: email,
+      companyName: row.company_name,
+      monthLabel: currentMonth,
+      backupJson: jsonStr,
+    });
+
+    const statusText = res.ok ? `Sent to ${email}` : `Failed: ${res.error ?? 'Unknown error'}`;
+    const newMonth = res.ok ? currentMonth : row.last_backup_month;
+
+    await db
+      .prepare(
+        `INSERT INTO backup_settings (company_id, backup_email, auto_monthly_enabled, resend_api_key, from_email, last_backup_month, last_backup_status, last_backup_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(company_id) DO UPDATE SET
+           last_backup_month = excluded.last_backup_month,
+           last_backup_status = excluded.last_backup_status,
+           last_backup_at = excluded.last_backup_at`
+      )
+      .bind(row.company_id, email, row.auto_monthly_enabled, row.resend_api_key, row.from_email, newMonth, statusText, nowIso)
+      .run();
+
+    if (res.ok) {
+      sent++;
+    } else {
+      errors.push(`${row.company_name}: ${res.error ?? 'Unknown error'}`);
+    }
+  }
+
+  return { sent, skipped, errors };
+}
+
+// Full Company JSON Backup & Restore
+app.get('/api/backup', async (c) => {
+  const authUser = c.get('authUser');
+  const payload = await buildCompanyBackupPayload(c.env.DB, authUser.company_id, authUser.company_name);
+  return c.json(payload);
+});
+
+app.get('/api/backup/settings', async (c) => {
+  const authUser = c.get('authUser');
+  const row = await c.env.DB
+    .prepare(
+      `SELECT backup_email, auto_monthly_enabled, resend_api_key, from_email, last_backup_month, last_backup_status, last_backup_at
+       FROM backup_settings WHERE company_id = ?`
+    )
+    .bind(authUser.company_id)
+    .first<{
+      backup_email: string;
+      auto_monthly_enabled: number;
+      resend_api_key: string;
+      from_email: string;
+      last_backup_month: string;
+      last_backup_status: string;
+      last_backup_at: string;
+    }>();
+
+  return c.json({
+    backup_email: row?.backup_email?.trim() || DEFAULT_BACKUP_EMAIL,
+    auto_monthly_enabled: row ? row.auto_monthly_enabled === 1 : true,
+    has_api_key: Boolean(row?.resend_api_key?.trim() || c.env.RESEND_API_KEY?.trim()),
+    has_custom_api_key: Boolean(row?.resend_api_key?.trim()),
+    from_email: row?.from_email ?? '',
+    last_backup_month: row?.last_backup_month ?? '',
+    last_backup_status: row?.last_backup_status ?? '',
+    last_backup_at: row?.last_backup_at ?? '',
+  });
+});
+
+const backupSettingsSchema = z.object({
+  backup_email: z.string().trim().email('Please enter a valid email address').or(z.literal('')),
+  auto_monthly_enabled: z.boolean().default(true),
+  resend_api_key: z.string().trim().optional(),
+  from_email: z.string().trim().max(200).optional().default(''),
+});
+
+app.patch('/api/backup/settings', async (c) => {
+  const authUser = c.get('authUser');
+  if (authUser.role !== 'Admin') {
+    return c.json({ error: 'Only Admin can update backup settings.' }, 403);
+  }
+  const body = await c.req.json().catch(() => null);
+  const parsed = backupSettingsSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || 'Invalid backup settings' }, 400);
+  }
+
+  const existing = await c.env.DB
+    .prepare('SELECT resend_api_key FROM backup_settings WHERE company_id = ?')
+    .bind(authUser.company_id)
+    .first<{ resend_api_key: string }>();
+
+  const nextApiKey =
+    parsed.data.resend_api_key !== undefined
+      ? parsed.data.resend_api_key
+      : (existing?.resend_api_key ?? '');
+
+  await c.env.DB
+    .prepare(
+      `INSERT INTO backup_settings (company_id, backup_email, auto_monthly_enabled, resend_api_key, from_email)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(company_id) DO UPDATE SET
+         backup_email = excluded.backup_email,
+         auto_monthly_enabled = excluded.auto_monthly_enabled,
+         resend_api_key = excluded.resend_api_key,
+         from_email = excluded.from_email`
+    )
+    .bind(
+      authUser.company_id,
+      parsed.data.backup_email,
+      parsed.data.auto_monthly_enabled ? 1 : 0,
+      nextApiKey,
+      parsed.data.from_email
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+app.post('/api/backup/send-now', async (c) => {
+  const authUser = c.get('authUser');
+  if (authUser.role !== 'Admin') {
+    return c.json({ error: 'Only Admin can trigger email backup.' }, 403);
+  }
+  const result = await runAutoMonthlyBackups(c.env.DB, c.env, authUser.company_id);
+  if (result.errors.length > 0) {
+    return c.json({ error: result.errors[0] }, 400);
+  }
+  if (result.sent === 0) {
+    return c.json({ error: 'Please save a Backup Email address first.' }, 400);
+  }
+  return c.json({ ok: true, sent: result.sent });
 });
 
 app.post('/api/restore', async (c) => {
@@ -1764,6 +2023,9 @@ app.all('*', async (c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledEvent, env: Bindings): Promise<void> {
+    await ensureAuthSchema(env.DB, env.SKIP_SEED === '1');
+    await runAutoMonthlyBackups(env.DB, env).catch(() => {});
+
     if (!env.ALERT_WEBHOOK_URL) return;
     const { results: companies } = await env.DB.prepare('SELECT id FROM companies').all<{ id: number }>();
     for (const comp of companies) {

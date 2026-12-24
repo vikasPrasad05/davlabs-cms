@@ -36,6 +36,7 @@ async function createWindow() {
       schemaPath: path.join(bundleDir, '0001_init.sql'),
       webRoot: path.join(bundleDir, 'web'),
       wasmPath: path.join(bundleDir, 'sql-wasm.wasm'),
+      backupDir: path.join(app.getPath('userData'), 'backups'),
     });
 
     appUrl = `http://127.0.0.1:${localServer.port}`;

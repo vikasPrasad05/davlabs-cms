@@ -4,6 +4,7 @@ dist/
 .wrangler/
 data/
 .env
+.dev.vars
 .DS_Store
 electron/bundle/
 electron/dist-win/

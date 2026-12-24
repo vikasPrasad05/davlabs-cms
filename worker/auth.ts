@@ -225,6 +225,21 @@ export async function ensureAuthSchema(db: D1Database, skipSeed = false): Promis
         )`
       )
       .run();
+
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS backup_settings (
+          company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+          backup_email TEXT NOT NULL DEFAULT '',
+          auto_monthly_enabled INTEGER NOT NULL DEFAULT 1,
+          resend_api_key TEXT NOT NULL DEFAULT '',
+          from_email TEXT NOT NULL DEFAULT '',
+          last_backup_month TEXT NOT NULL DEFAULT '',
+          last_backup_status TEXT NOT NULL DEFAULT '',
+          last_backup_at TEXT NOT NULL DEFAULT ''
+        )`
+      )
+      .run();
   }
 
   if (!skipSeed) {

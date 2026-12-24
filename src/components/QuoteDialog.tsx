@@ -12,6 +12,7 @@ interface QuoteItem {
   qty: number;
   rate: number;
 }
+0
 
 interface CompanyProfile {
   logoDataUrl: string;
@@ -493,8 +494,7 @@ export function QuoteDialog({
       <div class="info-title">${isBill ? 'Bill To' : 'Prepared For'}</div>
       <div>${clientContactLines}</div>
     </div>
-    ${
-      isBill && amc
+    ${isBill && amc
         ? `<div class="info-block">
       <div class="info-title">AMC Details</div>
       <div><strong>Plan:</strong> ${escapeHtml(amc.plan_name || '—')}</div>
@@ -510,7 +510,7 @@ export function QuoteDialog({
       ${project?.deadline ? `<div><strong>Target Deadline:</strong> ${escapeHtml(formatDate(project.deadline))}</div>` : ''}
       <div><strong>Status:</strong> ${escapeHtml(project?.status || '—')}</div>
     </div>`
-    }
+      }
   </div>
 
   <div class="subject">Subject: ${escapeHtml(subject)}</div>
@@ -536,15 +536,13 @@ export function QuoteDialog({
         <span>Subtotal</span>
         <span>${escapeHtml(formatCurrency(subtotal))}</span>
       </div>
-      ${
-        discountAmt > 0
-          ? `<div class="totals-row"><span>Discount</span><span>- ${escapeHtml(formatCurrency(discountAmt))}</span></div>`
-          : ''
+      ${discountAmt > 0
+        ? `<div class="totals-row"><span>Discount</span><span>- ${escapeHtml(formatCurrency(discountAmt))}</span></div>`
+        : ''
       }
-      ${
-        taxPct > 0
-          ? `<div class="totals-row"><span>Tax / GST (${taxPct}%)</span><span>${escapeHtml(formatCurrency(taxAmt))}</span></div>`
-          : ''
+      ${taxPct > 0
+        ? `<div class="totals-row"><span>Tax / GST (${taxPct}%)</span><span>${escapeHtml(formatCurrency(taxAmt))}</span></div>`
+        : ''
       }
       <div class="totals-row grand">
         <span>Grand Total</span>
@@ -553,31 +551,28 @@ export function QuoteDialog({
     </div>
   </div>
 
-  ${
-    company.bankDetails.trim() || upiQrDataUrl || company.upiId.trim()
-      ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:10px 12px;background:#F8FAFC;border:1px solid #E5E7EB;margin-bottom:14px;">
+  ${company.bankDetails.trim() || upiQrDataUrl || company.upiId.trim()
+        ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:10px 12px;background:#F8FAFC;border:1px solid #E5E7EB;margin-bottom:14px;">
           <div style="font-size:11.5px;color:#374151;flex:1;">
             <div style="font-weight:700;color:#0A246A;text-transform:uppercase;font-size:11px;margin-bottom:4px;">Payment Details</div>
             ${company.bankDetails.trim() ? `<div style="white-space:pre-line;">${escapeHtml(company.bankDetails.trim())}</div>` : ''}
             ${company.upiId.trim() ? `<div style="margin-top:4px;"><strong>UPI ID:</strong> ${escapeHtml(company.upiId.trim())}</div>` : ''}
           </div>
-          ${
-            upiQrDataUrl
-              ? `<div style="text-align:center;shrink:0;">
+          ${upiQrDataUrl
+          ? `<div style="text-align:center;shrink:0;">
                   <img src="${upiQrDataUrl}" alt="UPI QR" style="width:96px;height:96px;border:1px solid #D1D5DB;background:#fff;padding:3px;" />
                   <div style="font-size:10px;color:#374151;font-weight:600;margin-top:2px;">Scan &amp; Pay (${escapeHtml(formatCurrency(grandTotal))})</div>
                 </div>`
-              : ''
-          }
+          : ''
+        }
         </div>`
-      : ''
-  }
+        : ''
+      }
 
-  ${
-    terms.trim()
-      ? `<div class="terms"><h4>Terms &amp; Conditions</h4><div>${termsHtml}</div></div>`
-      : ''
-  }
+  ${terms.trim()
+        ? `<div class="terms"><h4>Terms &amp; Conditions</h4><div>${termsHtml}</div></div>`
+        : ''
+      }
 
   <div class="footer">
     <div>Thank you for your business!</div>

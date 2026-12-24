@@ -29,6 +29,17 @@ interface PnlResponse {
   clients: ClientProfitRow[];
 }
 
+interface BackupSettingsState {
+  backup_email: string;
+  auto_monthly_enabled: boolean;
+  has_api_key: boolean;
+  has_custom_api_key: boolean;
+  from_email: string;
+  last_backup_month: string;
+  last_backup_status: string;
+  last_backup_at: string;
+}
+
 interface ReportsPageProps {
   user: AuthUser;
   onStatus: (msg: string, isErr?: boolean) => void;
@@ -46,6 +57,26 @@ export function ReportsPage({ user, onStatus, refreshKey }: ReportsPageProps) {
   const [restoring, setRestoring] = useState(false);
   const restoreRef = useRef<HTMLInputElement>(null);
 
+  const [backupSettings, setBackupSettings] = useState<BackupSettingsState | null>(null);
+  const [backupEmail, setBackupEmail] = useState('');
+  const [autoMonthlyEnabled, setAutoMonthlyEnabled] = useState(true);
+  const [resendApiKey, setResendApiKey] = useState('');
+  const [fromEmail, setFromEmail] = useState('');
+  const [savingEmailCfg, setSavingEmailCfg] = useState(false);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+
+  async function loadBackupSettings() {
+    try {
+      const cfg = await apiRequest<BackupSettingsState>('/api/backup/settings');
+      setBackupSettings(cfg);
+      setBackupEmail(cfg.backup_email);
+      setAutoMonthlyEnabled(cfg.auto_monthly_enabled);
+      setFromEmail(cfg.from_email);
+    } catch {
+      // ignore if settings unavailable
+    }
+  }
+
   async function load(targetYear = year) {
     setLoading(true);
     try {
@@ -60,7 +91,41 @@ export function ReportsPage({ user, onStatus, refreshKey }: ReportsPageProps) {
 
   useEffect(() => {
     load(year);
+    loadBackupSettings();
   }, [year, refreshKey]);
+
+  async function handleSaveBackupSettings() {
+    setSavingEmailCfg(true);
+    try {
+      await apiRequest('/api/backup/settings', 'PATCH', {
+        backup_email: backupEmail.trim(),
+        auto_monthly_enabled: autoMonthlyEnabled,
+        resend_api_key: resendApiKey.trim() || undefined,
+        from_email: fromEmail.trim(),
+      });
+      setResendApiKey('');
+      await loadBackupSettings();
+      onStatus('Automatic monthly backup email settings saved.');
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : 'Failed to save backup settings', true);
+    } finally {
+      setSavingEmailCfg(false);
+    }
+  }
+
+  async function handleSendBackupEmailNow() {
+    setSendingTestEmail(true);
+    try {
+      await apiRequest('/api/backup/send-now', 'POST', {});
+      await loadBackupSettings();
+      onStatus(`Backup email sent to ${backupEmail || 'configured email'}.`);
+    } catch (err) {
+      await loadBackupSettings();
+      onStatus(err instanceof Error ? err.message : 'Failed to send backup email', true);
+    } finally {
+      setSendingTestEmail(false);
+    }
+  }
 
   async function handleDownloadBackup() {
     setBackingUp(true);
@@ -159,6 +224,98 @@ export function ReportsPage({ user, onStatus, refreshKey }: ReportsPageProps) {
                 {restoring ? 'Restoring...' : 'Restore Backup...'}
               </button>
             </>
+          )}
+        </div>
+      </section>
+
+      {/* Automatic Monthly Email Backup */}
+      <section className="win-raised p-[8px] space-y-[6px]">
+        <div className="flex flex-wrap items-center justify-between gap-[6px] border-b border-[#808080] pb-[4px]">
+          <div>
+            <span className="font-bold text-[#0A246A]">Automatic Monthly Email Backup (Online + Desktop)</span>
+            <span className="text-[11px] text-[#404040] ml-[8px]">
+              Sends monthly .json backup automatically on the 1st of every month (and on Desktop startup if due).
+            </span>
+          </div>
+          {backupSettings?.last_backup_status && (
+            <span className="text-[11px] font-bold text-[#000000]">
+              Last ({backupSettings.last_backup_month || '—'}): {backupSettings.last_backup_status}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-[6px] items-end">
+          <div>
+            <label htmlFor="auto-backup-email" className="block font-bold mb-[2px]">
+              Backup Email Address
+            </label>
+            <input
+              id="auto-backup-email"
+              type="email"
+              value={backupEmail}
+              onChange={(e) => setBackupEmail(e.target.value)}
+              placeholder="you@example.com"
+              disabled={user.role !== 'Admin'}
+              className="win-input w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="auto-backup-key" className="block font-bold mb-[2px]">
+              Resend API Key {backupSettings?.has_api_key ? '(Configured)' : '(Required)'}
+            </label>
+            <input
+              id="auto-backup-key"
+              type="password"
+              value={resendApiKey}
+              onChange={(e) => setResendApiKey(e.target.value)}
+              placeholder={backupSettings?.has_api_key ? 'Leave blank to keep existing key' : 're_xxxxxxxxx'}
+              disabled={user.role !== 'Admin'}
+              className="win-input w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="auto-backup-from" className="block font-bold mb-[2px]">
+              Sender From Email (Optional)
+            </label>
+            <input
+              id="auto-backup-from"
+              type="text"
+              value={fromEmail}
+              onChange={(e) => setFromEmail(e.target.value)}
+              placeholder="DAVLABS Backup <onboarding@resend.dev>"
+              disabled={user.role !== 'Admin'}
+              className="win-input w-full"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-[6px] pt-[2px]">
+          <label className="flex items-center gap-[5px] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoMonthlyEnabled}
+              onChange={(e) => setAutoMonthlyEnabled(e.target.checked)}
+              disabled={user.role !== 'Admin'}
+            />
+            <span>Enable automatic monthly email backup</span>
+          </label>
+          {user.role === 'Admin' && (
+            <div className="flex flex-wrap items-center gap-[6px]">
+              <button
+                type="button"
+                onClick={handleSaveBackupSettings}
+                disabled={savingEmailCfg}
+                className="win-btn win-btn-default"
+              >
+                {savingEmailCfg ? 'Saving...' : 'Save Email Settings'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSendBackupEmailNow}
+                disabled={sendingTestEmail || !backupSettings?.backup_email}
+                className="win-btn"
+              >
+                {sendingTestEmail ? 'Sending...' : 'Send Backup Email Now'}
+              </button>
+            </div>
           )}
         </div>
       </section>

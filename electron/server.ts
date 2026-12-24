@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import app from '../worker/index';
+import app, { buildCompanyBackupPayload, runAutoMonthlyBackups } from '../worker/index';
+import { ensureAuthSchema } from '../worker/auth';
 import { createLocalD1Database } from './d1-sqljs';
 
 const MIME_TYPES: Record<string, string> = {
@@ -39,6 +40,7 @@ export async function startLocalServer(opts: {
   schemaPath: string;
   webRoot: string;
   wasmPath?: string;
+  backupDir?: string;
 }): Promise<{ port: number; close: () => Promise<void> }> {
   const schemaSql = fs.readFileSync(opts.schemaPath, 'utf-8');
   const db = await createLocalD1Database(opts.dbPath, schemaSql, opts.wasmPath);
@@ -102,9 +104,45 @@ export async function startLocalServer(opts: {
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
 
+  const runDesktopMonthlyBackup = async () => {
+    try {
+      await ensureAuthSchema(db, true);
+      if (opts.backupDir) {
+        const month = new Date().toISOString().slice(0, 7);
+        fs.mkdirSync(opts.backupDir, { recursive: true });
+        const { results: companies } = await db.prepare('SELECT id, name FROM companies').all<{ id: number; name: string }>();
+        for (const comp of companies) {
+          const safeName = comp.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40) || `company_${comp.id}`;
+          const filePath = path.join(opts.backupDir, `DAVLABS-Backup-${safeName}-${month}.json`);
+          if (!fs.existsSync(filePath)) {
+            const payload = await buildCompanyBackupPayload(db, comp.id, comp.name);
+            fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf-8');
+          }
+        }
+      }
+      await runAutoMonthlyBackups(db, {
+        RESEND_API_KEY: process.env.RESEND_API_KEY,
+        BACKUP_FROM_EMAIL: process.env.BACKUP_FROM_EMAIL,
+      });
+    } catch {
+      // ignore offline or background backup errors
+    }
+  };
+
+  const initialTimer = setTimeout(() => {
+    void runDesktopMonthlyBackup();
+  }, 5000);
+  const intervalTimer = setInterval(() => {
+    void runDesktopMonthlyBackup();
+  }, 6 * 60 * 60 * 1000);
+
   return {
     port,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => {
+      clearTimeout(initialTimer);
+      clearInterval(intervalTimer);
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }
 
